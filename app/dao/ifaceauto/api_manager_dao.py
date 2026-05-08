@@ -501,3 +501,20 @@ class ApiManagerDao:
             result = await session.execute(quary)
             res_data = result.mappings().all()
         return res_data
+
+
+    @staticmethod
+    async def get_api_req_params(project_key: str, branch_key:str, interface_name:str):
+        async with async_session() as session:
+            quary = select(
+                StrApiDocument.doc_req_params
+            ).where(
+                and_(
+                    StrApiDocument.project_key == project_key,
+                    StrApiDocument.branch_key == branch_key,
+                    StrApiDocument.doc_operationId == interface_name
+                )
+            )
+            result = await session.execute(quary)
+            res_data = result.mappings().all()
+        return res_data

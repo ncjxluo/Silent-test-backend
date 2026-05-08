@@ -96,6 +96,12 @@ class ApiManagerService:
         api_docs.extend(no_folder_api_list)
         return {"apis": api_docs}
 
+    @staticmethod
+    async def get_api(project_key: str, branch_key: str, interface_name:str):
+        data = await ApiManagerDao.get_api_req_params(project_key, branch_key, interface_name)
+        print(f"参数{data}")
+        return {"req_params": json.loads(data[0].doc_req_params)}
+
 
     @staticmethod
     async def add_api_folder(project_key: str, branch_key: str, folder_key: str, folder_name: str):

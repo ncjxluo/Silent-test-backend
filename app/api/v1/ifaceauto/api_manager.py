@@ -27,7 +27,8 @@ from app.schemas.ifaceauto.api_manager_schema import (
     DelEnvRequest,
     ApiDebugRequest,
     ManageApiRequest,
-    DelApiRequest
+    DelApiRequest,
+    ApiDocResponse
 )
 from app.services.ifaceauto.api_manager_service import ApiManagerService
 
@@ -69,6 +70,11 @@ async def get_api_branchs(project_key:str=None, current_user_key: str = Depends(
 @router.get("/get_apis",response_model=ApiResponse[ApiDataResponse])
 async def get_apis(project_key:str=None, branch_key:str=None, current_user_key: str = Depends(get_current_user)):
     res = await ApiManagerService.get_apis(project_key, branch_key)
+    return ApiResponse(data=res) # type: ignore
+
+@router.get("/get_api",response_model=ApiResponse[ApiDocResponse])
+async def get_api(project_key:str=None, branch_key:str=None, interface_name:str=None, current_user_key: str = Depends(get_current_user)):
+    res = await ApiManagerService.get_api(project_key, branch_key, interface_name)
     return ApiResponse(data=res) # type: ignore
 
 

@@ -159,8 +159,6 @@ class ApiTestCaseService:
             for item in api_data:
                 res_data = await ApiManagerDao.get_api_yml(item.get('api_project'),item.get('api_branch'),item.get('interface_name'))
                 api_list.append(res_data[0].doc_content)
-            print('1')
-            print(api_list)
             task_key = str(uuid.uuid4())
             res = await ApiTaskDao.assign_temp_task(
                 task_key,'临时调试任务', agent_key, 'ready','api',

@@ -93,6 +93,9 @@ class ApiDataResponse(BaseModel):
     apis: List[Union[ApisItem, ApisData]]
 
 
+class ApiDocResponse(BaseModel):
+    req_params: List
+
 class AddApiFolderRequest(BaseModel):
 
     project_key: str
