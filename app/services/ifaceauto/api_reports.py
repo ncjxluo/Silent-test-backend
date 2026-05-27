@@ -27,9 +27,9 @@ class ApiReportsService:
         for suite in suites:
             # date = suite.created_at.strftime("%Y-%m-%d")
             date = datetime.fromtimestamp(suite.created_at / 1000).strftime("%Y-%m-%d")
-            if suite.has_not_ready_plan > 0 and int(suite.progress) < 1:
-                suite_status = "running"
-            elif int(suite.progress) == 1 and suite.status != 'finish':
+            # if suite.has_not_ready_plan > 0 and int(suite.progress) < 1:
+            #     suite_status = "running"
+            if int(suite.progress) == 1 and suite.status != 'finish':
                 suite_status = "finish"
             else:
                 suite_status = ""
@@ -268,3 +268,14 @@ class ApiReportsService:
         monitor_data["metrics"] = metrics
         monitor_data["alerts"] = alerts
         return monitor_data
+
+    @staticmethod
+    async def get_api_case_ai_analyse(suite_key: str, plan_key: str, case_key: str):
+        res = await ApiReportsDao.get_case_ai_analyse(suite_key, plan_key, case_key)
+        print(res)
+        return {"message": res[0].get("ai_analyse") if res[0].get("ai_analyse") is not None and res[0].get("ai_analyse") !='' else ""}
+
+    @staticmethod
+    async def edit_case_ai_analyse(suite_key: str, plan_key: str, case_key:str, ai_analyse:List):
+        res = await ApiReportsDao.edit_case_ai_analyse(suite_key, plan_key, case_key, json.dumps(ai_analyse, ensure_ascii=False))
+        return res

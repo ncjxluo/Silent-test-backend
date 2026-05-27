@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends
 from typing import List
 from app.core.dependencies import get_current_user
 from app.services.ifaceauto.api_reports import ApiReportsService
-from app.schemas.ifaceauto.api_report_schema import GroupedSuitesResponse, PlansResponse, CasesStatisticResponse,CasesResponse,PathSelectResponse,EditCaseRequest,SubmitZentaoRequest,MonitorReportRequest
+from app.schemas.ifaceauto.api_report_schema import GroupedSuitesResponse, PlansResponse, CasesStatisticResponse,CasesResponse,PathSelectResponse,EditCaseRequest,SubmitZentaoRequest,MonitorReportRequest,CasesAiResponse
 from app.schemas.base import ApiResponse
 from fastapi.responses import StreamingResponse
 import os
@@ -98,3 +98,17 @@ def file_iterator(file_path: str, chunk_size=1024 * 1024):
     with open(file_path, "rb") as f:
         while chunk := f.read(chunk_size):
             yield chunk
+
+
+@router.get("/get_api_case_ai_analyse", response_model=ApiResponse[CasesAiResponse])
+async def get_api_case_ai_analyse(suite_key:str = "0", plan_key: str = "0", case_key: str = "0",current_user_key: str = Depends(get_current_user)):
+    data = await ApiReportsService.get_api_case_ai_analyse(suite_key,plan_key, case_key)
+    return ApiResponse(data=data) # type: ignore
+
+
+@router.post("/edit_api_cases_ai_analyse", response_model=ApiResponse)
+async def edit_api_cases_ai_analyse(obj:EditCaseRequest, current_user_key: str = Depends(get_current_user)):
+    res = await ApiReportsService.edit_case_ai_analyse(
+        obj.suite_key, obj.plan_key, obj.case_key, obj.ai_analyse
+    )
+    return ApiResponse(data=res) # type: ignore

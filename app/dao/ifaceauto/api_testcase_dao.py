@@ -123,7 +123,7 @@ class ApiTestCaserDao:
                         StrApiCaseFolder.is_delete == 0
                     )
                 )
-                source_folder_list = source_folders.all()
+                source_folder_list = source_folders.scalars().all()
                 if not source_folder_list:
                     await session.commit()
                     return {"msg": "复制分支成功"}
@@ -131,40 +131,41 @@ class ApiTestCaserDao:
                 new_folders = []
                 for old_folder in source_folder_list:
                     new_folder_key = str(uuid.uuid4())
-                    folder_key_map[old_folder.folder_key] = new_folder_key
-
+                    folder_key_map[old_folder.case_folder_key] = new_folder_key
                     new_folder = StrApiCaseFolder(
                         case_folder_key=new_folder_key,
                         case_project_key=case_project_key,
                         case_branch_key=case_branch_key,
-                        case_folder_name=old_folder.folder_name,
-                        case_folder_order=old_folder.folder_order,
+                        case_folder_name=old_folder.case_folder_name,
+                        case_folder_order=old_folder.case_folder_order,
                         is_delete=old_folder.is_delete
                     )
                     new_folders.append(new_folder)
                 session.add_all(new_folders)
-                source_apis = await session.exec(
+                source_apis = await session.execute(
                     select(StrApiTestCase).where(
                         StrApiTestCase.case_project_key == case_project_key,
-                        StrApiTestCase.case_branch_key == case_branch_key,
+                        StrApiTestCase.case_branch_key == source_key,
                         StrApiTestCase.is_delete == 0
                     )
                 )
-                source_api_list = source_apis.all()
+                source_api_list = source_apis.scalars().all()
+                print(f"源{source_api_list}")
                 if source_api_list:
-                    new_api_docs = []
-                    for old_api_doc in source_api_list:
-                        new_folder_key = folder_key_map.get(old_api_doc.folder_key, "")
+                    new_api_case = []
+                    for old_api_case in source_api_list:
+                        new_folder_key = folder_key_map.get(old_api_case.case_folder_key, "")
                         new_api_doc = StrApiTestCase(
                             case_project_key=case_project_key,
                             case_folder_key = new_folder_key,
                             case_branch_key = case_branch_key,
-                            case_name = old_api_doc.doc_name,
-                            case_content=old_api_doc.doc_transfer_protocol,
-                            is_delete=old_api_doc.is_delete
+                            case_name = old_api_case.case_name,
+                            case_content=old_api_case.case_content,
+                            case_struct_data=old_api_case.case_struct_data,
+                            is_delete=old_api_case.is_delete
                         )
-                        new_api_docs.append(new_api_doc)
-                    session.add_all(new_api_docs)
+                        new_api_case.append(new_api_doc)
+                    session.add_all(new_api_case)
                 await session.commit()
             return {"msg": "复制分支成功"}
         except Exception as e:

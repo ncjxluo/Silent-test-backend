@@ -9,7 +9,8 @@ from typing import Optional
 
 class StrPermissionTemplate(SQLModel, table=True):
 
-    __tablename__ = 'str_permission_template'
+    # __tablename__ = 'str_permission_template'
+    __tablename__ = 'str_permission_schema_template'
 
     id: Optional[int] = Field(default=None, primary_key=True)
     t_permission_name: str = Field(max_length=100, index=True, description="权限的名字")

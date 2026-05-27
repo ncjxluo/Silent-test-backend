@@ -47,27 +47,12 @@ async def api_agent_upload_profile(
     event_type: str = Form(...),
     file: UploadFile = File(...)
 ):
-
     # jfr_filename = f"{file_name}"
     jfr_path = os.path.join(get_storage_profiler_path(), file_name)
-
     with open(jfr_path, "wb") as f:
         while chunk := await file.read(1024 * 1024):
             print(f"保存进度: {file.content_type}")
             f.write(chunk)
-
-    # for item in event_type.split(','):
-    #     html_filename = file_name.replace(".jfr", f"-{item}.html")
-    #     html_path = os.path.join(get_storage_profiler_path(), html_filename)
-    #     try:
-    #         cmd = ["/opt/async-profiler/bin/jfrconv", f'--{item}', jfr_path, html_path]
-    #         # with open(html_path, "w") as f:
-    #         # subprocess.run(cmd)
-    #         await asyncio.create_subprocess_exec(*cmd)
-    #     except Exception as e:
-    #         html_path = ""
-    #         print(f"❌ 转换失败: {e}")
-
     return {
         "msg": "ok",
         "jfr_path": jfr_path

@@ -7,8 +7,8 @@
 import sys
 import os
 
-current_dir = '/usr/local/nginx/html/str-backend'
-sys.path.append(current_dir)
+# current_dir = '/usr/local/nginx/html/str-backend'
+# sys.path.append(current_dir)
 
 import sqlparse
 from app.core.db import async_session

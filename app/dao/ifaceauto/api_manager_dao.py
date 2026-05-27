@@ -138,7 +138,7 @@ class ApiManagerDao:
                         StrApiFolder.is_delete == 0
                     )
                 )
-                source_folder_list = source_folders.all()
+                source_folder_list = source_folders.scalars().all()
                 if not source_folder_list:
                     await session.commit()
                     return {"msg": "复制分支成功"}
@@ -158,14 +158,14 @@ class ApiManagerDao:
                     )
                     new_folders.append(new_folder)
                 session.add_all(new_folders)
-                source_apis = await session.exec(
+                source_apis = await session.execute(
                     select(StrApiDocument).where(
                         StrApiDocument.project_key == project_key,
                         StrApiDocument.branch_key == source_key,
                         StrApiDocument.is_delete == 0
                     )
                 )
-                source_api_list = source_apis.all()
+                source_api_list = source_apis.scalars().all()
                 if source_api_list:
                     new_api_docs = []
                     for old_api_doc in source_api_list:
@@ -198,6 +198,7 @@ class ApiManagerDao:
                 await session.commit()
             return {"msg": "复制分支成功"}
         except Exception as e:
+            print(e)
             return {"msg": "复制分支失败"}
 
 

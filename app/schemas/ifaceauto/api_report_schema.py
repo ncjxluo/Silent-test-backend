@@ -100,7 +100,8 @@ class EditCaseRequest(BaseModel):
     suite_key: str
     plan_key: str
     case_key: str
-    remarks: Optional[str]
+    remarks: Optional[str] = None
+    ai_analyse: Optional[List] = None
 
 
 class SubmitZentaoRequest(BaseModel):
@@ -111,3 +112,7 @@ class MonitorReportRequest(BaseModel):
 
     start_time: int
     end_time: int
+
+
+class CasesAiResponse(BaseModel):
+    message: str

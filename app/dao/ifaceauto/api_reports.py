@@ -298,28 +298,33 @@ class ApiReportsDao:
                 pass
 
         if case_status in ("1", "0"):
-            script_source = """
-                    String sign = "";
-                    if (doc.containsKey('assert_res_sign.keyword') && doc['assert_res_sign.keyword'].size() > 0) {
-                        sign = doc['assert_res_sign.keyword'].value;
-                    }
-                    boolean has_failure = (sign == '整体断言:失败');
-
-                    if (params.status == '1') {
-                        return has_failure;
-                    } else {
-                        return !has_failure;
-                    }
-                """
             must.append({
-                "script": {
-                    "script": {
-                        "source": script_source,
-                        "lang": "painless",
-                        "params": {"status": case_status}
-                    }
+                "term": {
+                    "case_status": case_status
                 }
             })
+            # script_source = """
+            #         String sign = "";
+            #         if (doc.containsKey('assert_res_sign.keyword') && doc['assert_res_sign.keyword'].size() > 0) {
+            #             sign = doc['assert_res_sign.keyword'].value;
+            #         }
+            #         boolean has_failure = (sign == '整体断言:失败');
+            #
+            #         if (params.status == '1') {
+            #             return has_failure;
+            #         } else {
+            #             return !has_failure;
+            #         }
+            #     """
+            # must.append({
+            #     "script": {
+            #         "script": {
+            #             "source": script_source,
+            #             "lang": "painless",
+            #             "params": {"status": case_status}
+            #         }
+            #     }
+            # })
 
         body = {
             "query": {"bool": {"must": must}},
@@ -463,6 +468,35 @@ class ApiReportsDao:
         records = [hit["_source"] for hit in resp["hits"]["hits"]]
         return records
 
+    @staticmethod
+    async def get_case_ai_analyse(suite_key: str, plan_key: str, case_key: str):
+        async with async_session() as session:
+            query = select(StrTestCase.ai_analyse).where(and_(
+                StrTestCase.suite_key == suite_key,
+                StrTestCase.plan_key == plan_key,
+                StrTestCase.case_key == case_key
+            ))
+            result = await session.execute(query)
+            res_data = result.mappings().all()
+        return res_data
+
+    @staticmethod
+    async def edit_case_ai_analyse(suite_key: str, plan_key: str, case_key: str, ai_analyse: str):
+        try:
+            async with async_session() as session:
+                await session.execute(
+                    update(StrTestCase).where(and_(
+                        StrTestCase.suite_key == suite_key,
+                        StrTestCase.plan_key == plan_key,
+                        StrTestCase.case_key == case_key
+                    )).values(
+                        ai_analyse = ai_analyse
+                    )
+                )
+                await session.commit()
+            return {"msg": "更新成功"}
+        except Exception as e:
+            return {"msg": "更新失败"}
 
     @staticmethod
     async def submit_zentao(suite_key: str, plan_key: str):

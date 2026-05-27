@@ -43,3 +43,11 @@ def get_storage_profiler_path():
     monitor_profiler_path = get_realpath("static/monitor_profiler")
 
     return monitor_profiler_path
+
+def get_storage_ai_path():
+    """
+    获取ai模块存储目录
+    :return:
+    """
+    ai_path = get_realpath("static/ai")
+    return ai_path
