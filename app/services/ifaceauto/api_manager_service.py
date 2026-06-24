@@ -59,8 +59,8 @@ class ApiManagerService:
         return api_projects
 
     @staticmethod
-    async def edit_api_branch(branch_key: str, branch_name: str, branch_order: int):
-        data = await ApiManagerDao.edit_api_branch(branch_key, branch_name, branch_order)
+    async def edit_api_branch(project_key:str, branch_key: str, is_default: int):
+        data = await ApiManagerDao.edit_api_branch(project_key, branch_key, is_default)
         return data
 
     @staticmethod

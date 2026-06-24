@@ -18,3 +18,9 @@ class ChatRequest(BaseModel):
     messages: List[dict]
     stream: bool = True  # 默认流式
     files_list: Optional[List] = None
+
+
+class AiMarkToCaseRequest(BaseModel):
+    model: str
+    messages: str
+    system_prompt: str

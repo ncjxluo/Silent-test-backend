@@ -37,12 +37,14 @@ class AddApiCaseBranchRequest(BaseModel):
     case_project_key: str
     case_branch_name: str
     case_branch_source: str
+    api_project_key: str
+    api_branch_key: str
 
-class EditApiBranchRequest(BaseModel):
+class EditApiCaseBranchRequest(BaseModel):
 
-    branch_key: str
-    branch_name: str
-    branch_order: int
+    case_project_key: str
+    case_branch_key: str
+    is_default: int
 
 class DelApiBranchRequest(BaseModel):
 
@@ -54,6 +56,8 @@ class ApiCaseBranchResponse(BaseResponseModel):
     case_branch_name: Optional[str]
     is_default: Optional[int]
     created_at: Optional[datetime]
+    api_project_key: Optional[str]
+    api_branch_key: Optional[str]
 
 class TestCaseItem(BaseModel):
     case_project_key: str
@@ -87,6 +91,14 @@ class AddApiCaseFolderRequest(BaseModel):
     case_branch_key: str
     case_folder_key: str
     case_folder_name: str
+
+class CopyApiCaseFolderRequest(BaseModel):
+
+    case_project_key: str
+    case_branch_key: str
+    case_folder_key: str
+    case_folder_name: str
+    case_folder_order: int
 
 
 class EditApiCaseFolderRequest(BaseModel):
@@ -127,6 +139,8 @@ class ApiTestCaseRequest(BaseModel):
     case_name: str
     case_content: str
     case_struct_data: List
+    api_project_key: Optional[str]
+    api_branch_key: Optional[str]
 
 
 class DebugTestCaseRequest(BaseModel):
@@ -134,6 +148,8 @@ class DebugTestCaseRequest(BaseModel):
     agent_key: str
     case_name: str
     case_content: str
+    api_project_key: Optional[str]
+    api_branch_key: Optional[str]
 
 
 class TaskTestCaseRequest(BaseModel):
@@ -142,6 +158,8 @@ class TaskTestCaseRequest(BaseModel):
     twins_flame: bool
     agent_key: str
     task_cases: List
+    api_project_key: Optional[str]
+    api_branch_key: Optional[str]
 
 class DelTestCaseRequest(BaseModel):
 

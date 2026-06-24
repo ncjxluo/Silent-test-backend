@@ -3,7 +3,7 @@
 # @Author  : lwc
 # @File    : str_log_dao.py
 # @Description :
-from multiprocessing.spawn import set_executable
+
 
 from app.core.db import async_session
 from sqlmodel import select,delete,update

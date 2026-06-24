@@ -14,6 +14,7 @@ from app.models.str_funct_project import StrFunctProject
 from app.models.str_funct_branch import StrFunctBranch
 from app.models.str_funct_folder import StrFunctFolder
 from app.models.str_funct_case import StrFunctCase
+from app.models.str_sys_user import StrSysUser
 
 
 class FunctTestCaseDao:
@@ -141,9 +142,120 @@ class FunctTestCaseDao:
             return {"msg": "编辑失败"}
 
     @staticmethod
+    async def add_funct_case(funct_cases_list: List[dict], user_key: str):
+        try:
+            async with async_session() as session:
+                case_list = []
+                for item in funct_cases_list:
+                    case_temp = StrFunctCase(
+                        funct_project_key=item.get("funct_project_key"),
+                        funct_branch_key=item.get("funct_branch_key"),
+                        funct_folder_key=item.get("funct_folder_key"),
+                        funct_case_key=item.get("funct_case_key"),
+                        funct_case_name=item.get("funct_case_name"),
+                        funct_case_priority=item.get("funct_case_priority"),
+                        funct_case_precondition=item.get("funct_case_precondition"),
+                        funct_case_step=item.get("funct_case_step"),
+                        funct_case_status=item.get("funct_case_status"),
+                        funct_case_belong_to_product=item.get("funct_case_belong_to_product"),
+                        funct_case_belong_to_story=item.get("funct_case_belong_to_story"),
+                        funct_case_source_demand=item.get("funct_case_source_demand"),
+                        funct_case_source_ai=item.get("funct_case_source_ai"),
+                        funct_case_source_xmind=item.get("funct_case_source_xmind"),
+                        funct_case_to_zentao_case=item.get("funct_case_to_zentao_case"),
+                        user_key=user_key,
+                    )
+                    case_list.append(case_temp)
+                session.add_all(case_list)
+                await session.commit()
+            return {"msg": "新增成功"}
+        except Exception as e:
+            print(e)
+            return {"msg": "新增失败"}
+
+    @staticmethod
+    async def del_funct_case(funct_project_key: str, funct_branch_key: str, funct_folder_key: str, funct_case_key: str):
+        try:
+            async with async_session() as session:
+                d_sql = update(
+                    StrFunctCase
+                ).where(and_(
+                    StrFunctCase.funct_project_key == funct_project_key,
+                    StrFunctCase.funct_branch_key == funct_branch_key,
+                    StrFunctCase.funct_folder_key == funct_folder_key,
+                    StrFunctCase.funct_case_key == funct_case_key
+                )).values(is_delete=1)
+                await session.execute(d_sql)
+                await session.commit()
+            return {"msg": "删除成功"}
+        except Exception as e:
+            return {"msg": "删除失败"}
+
+    @staticmethod
+    async def edit_funct_case(funct_case: dict, user_key: str):
+        try:
+            async with async_session() as session:
+                u_sql = update(
+                    StrFunctCase
+                ).where(
+                    and_(
+                        StrFunctCase.funct_project_key==funct_case.get("funct_project_key"),
+                        StrFunctCase.funct_branch_key==funct_case.get("funct_branch_key"),
+                        StrFunctCase.funct_folder_key==funct_case.get("funct_folder_key"),
+                        StrFunctCase.funct_case_key==funct_case.get("funct_case_key")
+                    )
+                ).values(
+                    funct_case_priority=funct_case.get("funct_case_priority"),
+                    funct_case_precondition=funct_case.get("funct_case_precondition"),
+                    funct_case_step=funct_case.get("funct_case_step"),
+                    funct_case_status=funct_case.get("funct_case_status"),
+                    funct_case_belong_to_product=funct_case.get("funct_case_belong_to_product"),
+                    funct_case_belong_to_story=funct_case.get("funct_case_belong_to_story"),
+                    funct_case_source_demand=funct_case.get("funct_case_source_demand"),
+                    funct_case_source_ai=funct_case.get("funct_case_source_ai"),
+                    funct_case_source_xmind=funct_case.get("funct_case_source_xmind"),
+                    funct_case_to_zentao_case=funct_case.get("funct_case_to_zentao_case"),
+                    user_key=user_key
+                )
+                # for item in funct_cases_list:
+                #     case_temp = StrFunctCase(
+                #         funct_project_key=item.get("funct_project_key"),
+                #         funct_branch_key=item.get("funct_branch_key"),
+                #         funct_folder_key=item.get("funct_folder_key"),
+                #         funct_case_key=item.get("funct_case_key"),
+                #         funct_case_name=item.get("funct_case_name"),
+                #         funct_case_priority=item.get("funct_case_priority"),
+                #         funct_case_precondition=item.get("funct_case_precondition"),
+                #         funct_case_step=item.get("funct_case_step"),
+                #         funct_case_status=item.get("funct_case_status"),
+                #         funct_case_belong_to_product=item.get("funct_case_belong_to_product"),
+                #         funct_case_belong_to_story=item.get("funct_case_belong_to_story"),
+                #         funct_case_source_demand=item.get("funct_case_source_demand"),
+                #         funct_case_source_ai=item.get("funct_case_source_ai"),
+                #         funct_case_source_xmind=item.get("funct_case_source_xmind"),
+                #         funct_case_to_zentao_case=item.get("funct_case_to_zentao_case"),
+                #         user_key=user_key,
+                #     )
+                #     case_list.append(case_temp)
+                # session.add_all(case_list)
+                await session.execute(u_sql)
+                await session.commit()
+            return {"msg": "编辑成功"}
+        except Exception as e:
+            return {"msg": "编辑失败"}
+
+
+    @staticmethod
     async def get_funct_cases(funct_project_key:str,funct_branch_key:str, funct_folder_key:str, current_page: int, current_count: int) -> dict:
         async with async_session() as session:
-            query = select(StrFunctCase).where(and_(
+            query = select(StrFunctCase.funct_project_key,StrFunctCase.funct_branch_key,StrFunctCase.funct_folder_key,
+                           StrFunctCase.funct_case_key,StrFunctCase.funct_case_name,StrFunctCase.funct_case_priority,
+                           StrFunctCase.funct_case_belong_to_story,StrFunctCase.funct_case_precondition,StrFunctCase.funct_case_step,
+                           StrFunctCase.funct_case_status,StrFunctCase.funct_case_belong_to_product,StrFunctCase.funct_case_source_demand,
+                           StrFunctCase.funct_case_source_ai,StrFunctCase.funct_case_source_xmind,
+                           StrFunctCase.funct_case_to_zentao_case,StrFunctCase.user_key, StrSysUser.nickname).join(
+                StrSysUser, StrFunctCase.user_key == StrSysUser.user_key
+            ).where(and_(
                 StrFunctCase.funct_project_key == funct_project_key,
                 StrFunctCase.funct_branch_key == funct_branch_key,
                 StrFunctCase.funct_folder_key == funct_folder_key,
@@ -153,7 +265,7 @@ class FunctTestCaseDao:
             query = query.offset(
                 (current_page - 1) * current_count).limit(current_count)
             result = await session.execute(query)
-            funct_project = result.scalars().all()
+            funct_project = result.mappings().all()
         return funct_project
 
     @staticmethod

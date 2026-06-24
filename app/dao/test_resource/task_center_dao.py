@@ -275,29 +275,130 @@ class TaskCenterDao:
         return res_data
 
     @staticmethod
-    async def get_tasks(task_label_name:str, task_condition:str, current_page: int, current_count: int) -> dict:
-        async with (async_session() as session):
-            query = select(
-                StrTestingTask.task_key,StrTestingTask.task_name,StrTestingTask.version_num,StrTestingTask.task_num,StrTestingTask.release_time,StrTestingTask.is_complete,
-                StrTestingTaskDetails.task_details_key,StrTestingTaskDetails.task_details_title,StrTestingTaskDetails.assignee_key,StrTestingTaskDetails.board_key,
-                StrTestingTaskDetails.correlation_num,StrTestingTaskDetails.description,StrTestingTaskDetails.priority,StrTestingTaskDetails.expect_day
-            ).join(StrTestingTaskDetails, StrTestingTaskDetails.task_key == StrTestingTask.task_key, isouter=True).order_by(StrTestingTaskDetails.task_key,StrTestingTaskDetails.assignee_key)
+    async def get_tasks(task_label_name: str, task_condition: str, current_page: int, current_count: int) -> dict:
+        print("我来了")
+        async with async_session() as session:
+            # 1. 构建主表查询（先分页）
+            main_query = select(StrTestingTask)
+
+            # 筛选完成状态
             if task_label_name != '全部':
-                query = query.where(StrTestingTask.is_complete == task_label_name)
+                main_query = main_query.where(StrTestingTask.is_complete == task_label_name)
+
+            # 处理搜索条件（不含详情字段）
             if not is_empty(task_condition):
-                query = query.where(
-                    or_(
-                        StrTestingTask.task_name.like(f"{task_condition}"),
-                        StrTestingTask.version_num.like(f"{task_condition}"),
-                        StrTestingTaskDetails.task_details_title.like(f"{task_condition}")
-                    )
+                # 先查询符合条件的详情表 task_key
+                detail_keys_query = select(StrTestingTaskDetails.task_key).where(
+                    StrTestingTaskDetails.task_details_title.like(f"%{task_condition}%")
+                ).distinct()
+                detail_keys_result = await session.execute(detail_keys_query)
+                detail_task_keys = detail_keys_result.scalars().all()
+
+                # 构建主表搜索条件
+                search_conditions = or_(
+                    StrTestingTask.task_name.like(f"%{task_condition}%"),
+                    StrTestingTask.version_num.like(f"%{task_condition}%")
                 )
-            query = query.order_by(desc(StrTestingTask.created_at)).offset(
-                (current_page - 1) * current_count).limit(
-                current_count)
-            result = await session.execute(query)
-            res_data = result.mappings().all()
-        return res_data
+                if detail_task_keys:
+                    search_conditions = or_(
+                        search_conditions,
+                        StrTestingTask.task_key.in_(detail_task_keys)
+                    )
+
+                main_query = main_query.where(search_conditions)
+
+            # 主表排序和分页
+            main_query = main_query.order_by(desc(StrTestingTask.created_at)).offset(
+                (current_page - 1) * current_count
+            ).limit(current_count)
+
+            main_result = await session.execute(main_query)
+            main_tasks = main_result.scalars().all()
+
+            if not main_tasks:
+                return []
+
+            # 2. 批量查询详情
+            task_keys = [task.task_key for task in main_tasks]
+            details_query = select(StrTestingTaskDetails).where(
+                StrTestingTaskDetails.task_key.in_(task_keys)
+            ).order_by(StrTestingTaskDetails.task_key, StrTestingTaskDetails.assignee_key)
+
+            details_result = await session.execute(details_query)
+            all_details = details_result.scalars().all()
+
+            # 3. 组装结果（保持原有左连接的一对多结构）
+            from collections import defaultdict
+            details_map = defaultdict(list)
+            for detail in all_details:
+                details_map[detail.task_key].append(detail)
+
+            # 4. 构建最终结果（与原来join查询的结果格式一致）
+            res_data = []
+            for task in main_tasks:
+                task_details = details_map.get(task.task_key, [])
+                if task_details:
+                    for detail in task_details:
+                        res_data.append({
+                            'task_key': task.task_key,
+                            'task_name': task.task_name,
+                            'version_num': task.version_num,
+                            'task_num': task.task_num,
+                            'release_time': task.release_time,
+                            'is_complete': task.is_complete,
+                            'task_details_key': detail.task_details_key,
+                            'task_details_title': detail.task_details_title,
+                            'assignee_key': detail.assignee_key,
+                            'board_key': detail.board_key,
+                            'correlation_num': detail.correlation_num,
+                            'description': detail.description,
+                            'priority': detail.priority,
+                            'expect_day': detail.expect_day
+                        })
+                else:
+                    # 没有详情时也返回一条记录（对应左连接）
+                    res_data.append({
+                        'task_key': task.task_key,
+                        'task_name': task.task_name,
+                        'version_num': task.version_num,
+                        'task_num': task.task_num,
+                        'release_time': task.release_time,
+                        'is_complete': task.is_complete,
+                        'task_details_key': None,
+                        'task_details_title': None,
+                        'assignee_key': None,
+                        'board_key': None,
+                        'correlation_num': None,
+                        'description': None,
+                        'priority': None,
+                        'expect_day': None
+                    })
+
+            return res_data
+    # async def get_tasks(task_label_name:str, task_condition:str, current_page: int, current_count: int) -> dict:
+    #     print("我来了")
+    #     async with (async_session() as session):
+    #         query = select(
+    #             StrTestingTask.task_key,StrTestingTask.task_name,StrTestingTask.version_num,StrTestingTask.task_num,StrTestingTask.release_time,StrTestingTask.is_complete,
+    #             StrTestingTaskDetails.task_details_key,StrTestingTaskDetails.task_details_title,StrTestingTaskDetails.assignee_key,StrTestingTaskDetails.board_key,
+    #             StrTestingTaskDetails.correlation_num,StrTestingTaskDetails.description,StrTestingTaskDetails.priority,StrTestingTaskDetails.expect_day
+    #         ).join(StrTestingTaskDetails, StrTestingTaskDetails.task_key == StrTestingTask.task_key, isouter=True).order_by(StrTestingTaskDetails.task_key,StrTestingTaskDetails.assignee_key)
+    #         if task_label_name != '全部':
+    #             query = query.where(StrTestingTask.is_complete == task_label_name)
+    #         if not is_empty(task_condition):
+    #             query = query.where(
+    #                 or_(
+    #                     StrTestingTask.task_name.like(f"{task_condition}"),
+    #                     StrTestingTask.version_num.like(f"{task_condition}"),
+    #                     StrTestingTaskDetails.task_details_title.like(f"{task_condition}")
+    #                 )
+    #             )
+    #         query = query.order_by(desc(StrTestingTask.created_at)).offset(
+    #             (current_page - 1) * current_count).limit(
+    #             current_count)
+    #         result = await session.execute(query)
+    #         res_data = result.mappings().all()
+    #     return res_data
 
     @staticmethod
     async def get_tasks_count(task_label_name:str, task_condition:str) -> dict:

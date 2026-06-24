@@ -39,9 +39,9 @@ class AddApiBranchRequest(BaseModel):
 
 class EditApiBranchRequest(BaseModel):
 
+    project_key: str
     branch_key: str
-    branch_name: str
-    branch_order: int
+    is_default: int
 
 class DelApiBranchRequest(BaseModel):
 

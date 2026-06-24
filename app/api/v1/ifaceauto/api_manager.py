@@ -77,12 +77,12 @@ async def get_api(project_key:str=None, branch_key:str=None, interface_name:str=
     res = await ApiManagerService.get_api(project_key, branch_key, interface_name)
     return ApiResponse(data=res) # type: ignore
 
+@router.post("/edit_api_branch",response_model=ApiResponse)
+async def edit_api_branch(obj:EditApiBranchRequest, current_user_key: str = Depends(get_current_user)):
+    res = await ApiManagerService.edit_api_branch(obj.project_key, obj.branch_key, obj.is_default)
+    return ApiResponse(data=res) # type: ignore
 
-# @router.post("/edit_api_branch",response_model=ApiResponse)
-# async def edit_api_branch(obj:EditApiBranchRequest, current_user_key: str = Depends(get_current_user)):
-#     res = await ApiManagerService.edit_api_branch(obj.branch_key, obj.branch_name, obj.branch_order)
-#     return ApiResponse(data=res) # type: ignore
-#
+
 # @router.post("/del_api_branch",response_model=ApiResponse)
 # async def del_api_branch(obj:DelApiBranchRequest, current_user_key: str = Depends(get_current_user)):
 #     res = await ApiManagerService.del_api_branch(obj.branch_key)

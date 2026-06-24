@@ -5,6 +5,7 @@
 # @Description : 定义获取接口自动化测试报告的业务方法
 
 from app.dao.ifaceauto.api_reports import ApiReportsDao
+from app.dao.systems.zentaousers_dao import ZentaoUserDao
 from app.models.str_test_case import StrTestCase
 from app.models.str_test_suite import StrTestSuite
 from app.models.str_test_plan import StrTestPlan
@@ -14,8 +15,11 @@ from collections import defaultdict
 from itertools import groupby
 from app.utils.my_util import is_empty
 from datetime import datetime
+from openai import AsyncOpenAI
 import json
 import httpx
+
+from app.utils.zentao_client import ZentaoClient
 
 
 class ApiReportsService:
@@ -177,56 +181,56 @@ class ApiReportsService:
         res = await ApiReportsDao.edit_case(suite_key, plan_key, case_key, remarks)
         return res
 
-    @staticmethod
-    async def submit_zentao(suite_key: str, plan_key: str):
-        res_data = await ApiReportsDao.submit_zentao(suite_key, plan_key)
-        result_list = []
-        grouped = groupby(res_data, key=lambda x: x["case_key"])
-        for case_key, group in grouped:
-            dic1 = dict()
-            dic1["case_key"] = case_key
-            dic1["case_status"] = "失败"
-            dic1["case_step_name"] = ''
-            dic1["step_details"] = ''
-            for item1 in group:
-                if "plan_name" not in dic1:
-                    dic1["plan_name"] = item1.plan_name
-                dic1["case_step_name"] = dic1.get("case_step_name") + item1.step_name
-                dic1["case_env"] = item1.user_variables
-                dic1["step_details"] = f"""
-                {dic1.get("step_details")}<p></p><p>步骤:<p>{item1.step_id}</p><p>请求接口:</p>
-                <p>{item1.request_url}</p><p>请求参数:</p><p>{item1.request_param}</p><p>真实返回:</p><p>{item1.real_response}</p><p>该步骤的期望:</p><p>{item1.assert_res_details}</p>
-                """
-            result_list.append(dic1)
-        async with httpx.AsyncClient() as client:
-            interface_prefix = "http://192.168.1.212/zentao/api.php/v1"
-            response = await client.post(
-                url= f"{interface_prefix}/tokens",
-                json={"account": "wcheng.luo", "password": "luowencheng"},
-                timeout=10  # 超时时间（可选）
-            )
-            token = response.json().get("token")
-            for index in range(0,1):
-                p_data = {
-                    "branch": 0,
-                    "title": f'【接口自动化】[{result_list[index].get("plan_name")}][{result_list[index].get("case_key")}][{result_list[index].get("case_step_name")}][{result_list[index].get("case_status")}]',
-                    "severity": 3,
-                    "pri": 3,
-                    "steps": f'<p>前置条件: {result_list[index].get("case_env")}</p><p></p><p>详情:</p>{result_list[index].get("step_details")}</p>',
-                    "type": "codeerror",
-                    "openedBuild": [
-                        "trunk"
-                    ]
-                }
-                response = await client.post(
-                    url=f"{interface_prefix}/products/20/bugs",
-                    json=p_data,
-                    headers = {
-                        "Content-Type": "application/json",  # 可加（但 json 参数会自动加，冗余）
-                        "token": token
-                    }
-                )
-        return {}
+    # @staticmethod
+    # async def submit_zentao(suite_key: str, plan_key: str):
+    #     res_data = await ApiReportsDao.submit_zentao(suite_key, plan_key)
+    #     result_list = []
+    #     grouped = groupby(res_data, key=lambda x: x["case_key"])
+    #     for case_key, group in grouped:
+    #         dic1 = dict()
+    #         dic1["case_key"] = case_key
+    #         dic1["case_status"] = "失败"
+    #         dic1["case_step_name"] = ''
+    #         dic1["step_details"] = ''
+    #         for item1 in group:
+    #             if "plan_name" not in dic1:
+    #                 dic1["plan_name"] = item1.plan_name
+    #             dic1["case_step_name"] = dic1.get("case_step_name") + item1.step_name
+    #             dic1["case_env"] = item1.user_variables
+    #             dic1["step_details"] = f"""
+    #             {dic1.get("step_details")}<p></p><p>步骤:<p>{item1.step_id}</p><p>请求接口:</p>
+    #             <p>{item1.request_url}</p><p>请求参数:</p><p>{item1.request_param}</p><p>真实返回:</p><p>{item1.real_response}</p><p>该步骤的期望:</p><p>{item1.assert_res_details}</p>
+    #             """
+    #         result_list.append(dic1)
+    #     async with httpx.AsyncClient() as client:
+    #         interface_prefix = "http://192.168.1.212/zentao/api.php/v1"
+    #         response = await client.post(
+    #             url= f"{interface_prefix}/tokens",
+    #             json={"account": "wcheng.luo", "password": "luowencheng"},
+    #             timeout=10  # 超时时间（可选）
+    #         )
+    #         token = response.json().get("token")
+    #         for index in range(0,1):
+    #             p_data = {
+    #                 "branch": 0,
+    #                 "title": f'【接口自动化】[{result_list[index].get("plan_name")}][{result_list[index].get("case_key")}][{result_list[index].get("case_step_name")}][{result_list[index].get("case_status")}]',
+    #                 "severity": 3,
+    #                 "pri": 3,
+    #                 "steps": f'<p>前置条件: {result_list[index].get("case_env")}</p><p></p><p>详情:</p>{result_list[index].get("step_details")}</p>',
+    #                 "type": "codeerror",
+    #                 "openedBuild": [
+    #                     "trunk"
+    #                 ]
+    #             }
+    #             response = await client.post(
+    #                 url=f"{interface_prefix}/products/20/bugs",
+    #                 json=p_data,
+    #                 headers = {
+    #                     "Content-Type": "application/json",  # 可加（但 json 参数会自动加，冗余）
+    #                     "token": token
+    #                 }
+    #             )
+    #     return {}
 
     @staticmethod
     async def monitor_report(start_time:int, end_time:int):
@@ -279,3 +283,60 @@ class ApiReportsService:
     async def edit_case_ai_analyse(suite_key: str, plan_key: str, case_key:str, ai_analyse:List):
         res = await ApiReportsDao.edit_case_ai_analyse(suite_key, plan_key, case_key, json.dumps(ai_analyse, ensure_ascii=False))
         return res
+
+    @staticmethod
+    async def submit_zentao(case_data: dict, plan_name: str, user_key: str):
+        # print(case_data)
+        zentao_user = await ZentaoUserDao.get_zentao_one_user(user_key)
+        base_url = "https://api.deepseek.com/"
+        system_prompt = """你是一个专业的测试工程师，请将以下自动化测试数据转换为禅道Bug报告格式。
+            你只需要提取步骤（第一步:通过|失败，第二步...），结果，期望, 严格按照{"title": "","content":{"step":"","result":"","expect":""}} 的格式，
+        """
+        client = AsyncOpenAI(
+            api_key="sk-a9fd2b9fc3974e87a69491b4ffb06fcd",
+            base_url=base_url,
+            timeout=240.0
+        )
+        # completion = await client.chat.completions.create(model="deepseek-v4-flash",messages=[{"role": "system", "content": system_prompt}, {"role": "user", "content": json.dumps(case_data)}], stream=False) # type: ignore
+        completion = await client.chat.completions.create(model="deepseek-v4-flash", # type: ignore
+                                                          messages=[{"role": "system", "content": system_prompt}, {"role": "user", "content": json.dumps(case_data)}],
+                                                          temperature=0.7,
+                                                          stream=False)  # type: ignore
+        result_content = completion.choices[0].message.content.strip()
+
+        if result_content.startswith("```json"):
+            result_content = result_content.replace("```json", "").replace("```", "").strip()
+        if result_content.startswith("```"):
+            result_content = result_content.replace("```", "").strip()
+        print(type(result_content))
+        print(f"清洗后{result_content}")
+        bug_dict = json.loads(result_content)
+        content = bug_dict.get("content")
+        print(f"内容的类型{type(content)}")
+
+        sql_text = case_data.get("sql", "")
+
+        zentao_content = (
+            f"<p>[步骤]</p>\r\n<p>{content.get('step')}</p>\r\n"
+            f"<p>[结果]</p>\r\n<p>{content.get('result')}</p>\r\n"
+            f"<p>[期望]</p>\r\n<p>{content.get('expect')}</p>\r\n"
+            f"<p>--</p>\r\n"
+            f"<p>执行SQL：</p>\r\n</p>\r\n<pre><code>{sql_text}</code></pre>"
+            f"<p>完成执行记录：</p>\r\n</p>\r\n<pre><code>{case_data}</code></pre>"
+        )
+
+        json_data = {
+            "branch": 0,
+            "title": f'【{plan_name}-接口自动化】{case_data.get("sql", "")[:30]},{content.get("result")[0:30]} ',
+            "severity": 3,
+            "pri": 3,
+            "steps": zentao_content,
+            "type": "codeerror",
+            "openedBuild": [
+                "trunk"
+            ]
+        }
+        z_client = ZentaoClient(zentao_user[0].get("zentao_username"), zentao_user[0].get("zentao_password"))
+        token = await z_client.get_token()
+        bug_res = await z_client.create_bug(token, json_data)
+        return bug_res

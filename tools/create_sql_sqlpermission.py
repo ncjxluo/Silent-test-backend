@@ -27,6 +27,8 @@ def sql_parser(sql_groups, expect, db_type=0):
         for statements in sql_group:
             if (statements.lower().startswith("insert") or statements.lower().startswith("update") or statements.lower().startswith("delete") or statements.lower().startswith("with") or statements.lower().startswith("replace")) and "影响行数" not in expect:
                 expect = expect + " or 影响行数"
+            if statements.lower().startswith("exec ") or statements.lower().startswith("if object_id") or statements.lower().startswith("explain plan for"):
+                expect = expect + " or 影响行数" + "SQL Error"
     return expect
 
 
@@ -94,8 +96,8 @@ async def create_sql_temp_data():
                         expect = "没有\s*([a-zA-Z0-9_.\-$#:]+(?:\s*,\s*[a-zA-Z0-9_.\-$#:]+)*)\s*的\s*([A-Za-z\u4e00-\u9fa5 /]+)\s*权限"
                         if sql_lang.lower().startswith("grant") or sql_lang.lower().startswith("revoke"):
                             expect = "没有\s*([A-Za-z0-9\u4e00-\u9fa5 /,]+)\s*权限"
-                        if sql_lang.lower().startswith("EXECUTE"):
-                            expect = "没有\s*([A-Za-z0-9\u4e00-\u9fa5 /,]+)\s*权限"
+                        # if sql_lang.lower().startswith("EXECUTE"):
+                        #     expect = "没有\s*([A-Za-z0-9\u4e00-\u9fa5 /,]+)\s*权限"
                         if sql_template.sql_permission == 'begin_end_instance_auth':
                             expect = "没有\s*([A-Za-z0-9\u4e00-\u9fa5 /,]+)\s*权限"
                     # if (sql_lang.lower().startswith("insert") or sql_lang.lower().startswith(

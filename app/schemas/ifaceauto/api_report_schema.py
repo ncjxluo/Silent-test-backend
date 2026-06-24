@@ -105,8 +105,10 @@ class EditCaseRequest(BaseModel):
 
 
 class SubmitZentaoRequest(BaseModel):
-    suite_key: str
-    plan_key: str
+    case_data: dict
+    plan_name: str
+    # suite_key: str
+    # plan_key: str
 
 class MonitorReportRequest(BaseModel):
 

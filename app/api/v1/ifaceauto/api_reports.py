@@ -59,8 +59,21 @@ async def edit_api_cases(obj:EditCaseRequest, current_user_key: str = Depends(ge
 
 @router.post("/submit_zentao", response_model=ApiResponse)
 async def submit_zentao(obj:SubmitZentaoRequest, current_user_key: str = Depends(get_current_user)):
-    await ApiReportsService.submit_zentao(obj.suite_key, obj.plan_key)
-    res = {}
+    # await ApiReportsService.submit_zentao(obj.suite_key, obj.plan_key)
+    # db_dict = {
+    #     1: "Oracle", 2: "MySQL", 3: "SQLServer", 4: "MariaDB", 5: "DB2", 16: "DB2 ISeries/AS 400", 6: "OceanBase-MySQL",
+    #     7: "OceanBase-Oracle", 8: "Kingbase", 9: "TiDB", 10: "达梦", 11: "GoldenDB", 12: "PostgreSQL",
+    #     13: "GBase8a MPP", 14: "GBase8s", 15: "GaussDB(DWS)", 43: "GaussDB", 17: "ClickHouse", 18: "Vertica",
+    #     19: "TencentDB for MySQL", 20: "TencentDB for PostgreSQL", 21: "Hive", 25: "ADB3.0-MySQL", 22: "ADB2.0-MySQL",
+    #     23: "Greenplum", 24: "HANA", 26: "MongoDB", 27: "Impala", 28: "Redis", 29: "Informix", 30: "Inceptor",
+    #     31: "Mycat", 32: "神通", 37: "神通xCluster", 33: "HetuEngine", 34: "Spark", 35: "OushuDB", 36: "Elasticsearch",
+    #     38: "HBase", 39: "VastbaseG100", 40: "SequoiaDB for MySQL", 41: "RASESQL", 42: "Doris", 44: "StarRocks",
+    #     45: "HGDB", 46: "SAP IQ", 47: "PolarDB", 48: "RDS-MySQL", 49: "RDS-PostgreSQL", 50: "RDS-SQLServer",
+    #     51: "ADB-PostgreSQL", 52: "YashanDB"
+    # }
+    print(obj.case_data)
+    res = await ApiReportsService.submit_zentao(obj.case_data, obj.plan_name, current_user_key)
+    # res = {}
     return ApiResponse(data=res) # type: ignore
 
 

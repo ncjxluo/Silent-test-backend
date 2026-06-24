@@ -44,14 +44,103 @@ class ZentaoClient:
             )
         return json.loads(response.text)
 
-    async def get_stories(self, token, product_id):
+    async def get_stories(self, token):
         """获取产品需求列表"""
-        api = ZentaoApiEnum.GET_STORIES.value
-        url = f'{self.base_url}{api[1].format(product_id=product_id)}'
+        stories_list = []
         headers = {"Token": token}
+        executions_api = ZentaoApiEnum.GET_EXECUTIONS.value
+        url = f'{self.base_url}{executions_api[1]}'
+        executions_stories_api = ZentaoApiEnum.GET_STORIES.value
         async with httpx.AsyncClient() as client:
-            response = await client.get(
+            executions_response = await client.get(
                 url=url,
                 headers=headers
             )
-        return json.loads(response.text)
+            executions_data = json.loads(executions_response.text)
+            for item in executions_data.get("executions"):
+                if item.get("status") != "closed":
+                    executions_id = item.get("id")
+                    print("✅ 获取执行:", executions_id)
+                    url = f'{self.base_url}{executions_stories_api[1].format(executions_id=executions_id)}'
+                    stories_response = await client.get(
+                        url=url,
+                        headers=headers
+                    )
+
+                    stories_list.extend(json.loads(stories_response.text).get("stories"))
+                    print("✅ 获取执行下的需求列表数量:", len(stories_list))
+        return stories_list
+
+    async def create_test_case(self, token, product_id, json_data):
+        """创建用例"""
+        try:
+            headers = {"Token": token}
+            create_case_api = ZentaoApiEnum.CREATE_TEST_CASE.value
+            url = f'{self.base_url}{create_case_api[1].format(product_id=product_id)}'
+            async with httpx.AsyncClient() as client:
+                create_case_response = await client.post(
+                    url=url,
+                    headers=headers,
+                    json=json_data
+                )
+            return json.loads(create_case_response.text)
+        except Exception as e:
+            print(e)
+            return {"status": "error", "message": "创建用例失败"}
+
+
+    async def del_test_case(self, token, case_id):
+        """删除用例"""
+        try:
+            headers = {"Token": token}
+            del_case_api = ZentaoApiEnum.DELETE_TEST_CASE.value
+            url = f'{self.base_url}{del_case_api[1].format(case_id=case_id)}'
+            async with httpx.AsyncClient() as client:
+                del_case_response = await client.delete(
+                    url=url,
+                    headers=headers
+                )
+            return {"status": "success", "message": "删除用例成功"}
+        except Exception as e:
+            print(e)
+            return {"status": "error", "message": "删除用例失败"}
+
+
+    async def edit_test_case(self, token, case_id, json_data):
+        """编辑用例"""
+        try:
+            headers = {"Token": token}
+            edit_case_api = ZentaoApiEnum.UPDATE_TEST_CASE.value
+            url = f'{self.base_url}{edit_case_api[1].format(case_id=case_id)}'
+            async with httpx.AsyncClient() as client:
+                edit_case_response = await client.put(
+                    url=url,
+                    headers=headers,
+                    json=json_data
+                )
+            return {"status": "success", "message": "编辑用例成功"}
+        except Exception as e:
+            print(e)
+            return {"status": "error", "message": "编辑用例失败"}
+
+
+    async def create_bug(self, token, json_data):
+        """创建用例"""
+        try:
+
+            headers = {"Token": token}
+            create_case_api = ZentaoApiEnum.CREATE_BUG.value
+            url = f'{self.base_url}{create_case_api[1]}'
+            print(f"认证{token}")
+            print(f"提交数据{json_data}")
+            async with httpx.AsyncClient() as client:
+                create_bug_response = await client.post(
+                    url=url,
+                    headers=headers,
+                    json=json_data
+                )
+            print(create_bug_response.text)
+            return {"msg": "创建bug成功"}
+        except Exception as e:
+            print(e)
+            return {"msg": "创建bug失败"}

@@ -16,7 +16,11 @@ class ZentaoApiEnum(Enum):
     GET_PRODUCTS = ("GET", "/zentao/api.php/v1/products")
 
     # 获取产品需求
-    GET_STORIES = ("GET", "/zentao/api.php/v1/products/{product_id}/stories?status=active&page=1&limit=10")
+    # GET_STORIES = ("GET", "/zentao/api.php/v1/products/{product_id}/stories?status=active&page=1&limit=10")
+    # 1 获取执行 executions
+    GET_EXECUTIONS = ("GET", "/zentao/api.php/v1/executions")
+    # 2 获取执行下的需求列表 stories
+    GET_STORIES = ("GET", "/zentao/api.php/v1/executions/{executions_id}/stories?limit=100")
 
     # 创建用例
     CREATE_TEST_CASE = ("POST", "/zentao/api.php/v1/products/{product_id}/testcases")
@@ -26,3 +30,6 @@ class ZentaoApiEnum(Enum):
 
     # 删除用例
     DELETE_TEST_CASE = ("DELETE", "/zentao/api.php/v1/testcases/{case_id}")
+
+    # 提交bug
+    CREATE_BUG = ("POST", "/zentao/api.php/v1/products/20/bugs")

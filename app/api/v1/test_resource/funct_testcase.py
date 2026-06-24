@@ -9,7 +9,8 @@ from app.core.dependencies import get_current_user
 from app.schemas.base import ApiResponse
 from app.schemas.test_resource.funct_testcase_schema import (AddFunctCaseProjectRequest, FunctCaseProjectResponse, EditFunctCaseProjectRequest,
                                                              DelFunctCaseProjectRequest, FunctCaseBranchResponse, AddFunctCaseFolderRequest, FunctCaseFoldersResponse,
-                                                             FunctCaseResponse, ZentaoProductsResponse,ZentaoStoriesResponse)
+                                                             FunctCaseResponse, ZentaoProductsResponse,ZentaoStoriesResponse,AddFunctCaseRequest,DelFunctCaseRequest,
+                                                             EditFunctCaseRequest)
 from typing import List
 from app.services.test_resource.funct_testcase_services import FunctCaseService
 
@@ -61,12 +62,27 @@ async def get_funct_cases(funct_project_key:str=None,funct_branch_key:str=None, 
     res = await FunctCaseService.get_funct_cases(funct_project_key, funct_branch_key, funct_folder_key, current_page, current_count)
     return ApiResponse(data=res) # type: ignore
 
+@router.post("/add_funct_cases",response_model=ApiResponse)
+async def add_funct_cases(obj:AddFunctCaseRequest, current_user_key: str = Depends(get_current_user)):
+    res = await FunctCaseService.add_funct_case(obj.funct_cases_list, current_user_key)
+    return ApiResponse(data=res) # type: ignore
+
+@router.post("/del_funct_case",response_model=ApiResponse)
+async def del_funct_case(obj:DelFunctCaseRequest, current_user_key: str = Depends(get_current_user)):
+    res = await FunctCaseService.del_funct_case(obj.funct_project_key, obj.funct_branch_key, obj.funct_folder_key, obj.funct_case_key, obj.zentao_case_key, current_user_key)
+    return ApiResponse(data=res) # type: ignore
+
+@router.post("/edit_funct_case",response_model=ApiResponse)
+async def edit_funct_case(obj:EditFunctCaseRequest, current_user_key: str = Depends(get_current_user)):
+    res = await FunctCaseService.edit_funct_case(obj.funct_case, current_user_key)
+    return ApiResponse(data=res) # type: ignore
+
 @router.get("/get_zentao_products",response_model=ApiResponse[ZentaoProductsResponse])
 async def get_zentao_products(current_user_key: str = Depends(get_current_user)):
     res = await FunctCaseService.get_zentao_products(current_user_key)
     return ApiResponse(data=res) # type: ignore
 
 @router.get("/get_zentao_stories",response_model=ApiResponse[ZentaoStoriesResponse])
-async def get_zentao_stories(product_id: int, current_user_key: str = Depends(get_current_user)):
-    res = await FunctCaseService.get_zentao_stories(current_user_key, product_id)
+async def get_zentao_stories(current_user_key: str = Depends(get_current_user)):
+    res = await FunctCaseService.get_zentao_stories(current_user_key)
     return ApiResponse(data=res) # type: ignore

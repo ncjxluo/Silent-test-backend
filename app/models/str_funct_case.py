@@ -18,7 +18,7 @@ class StrFunctCase(SQLModel, table=True):
     funct_project_key: str = Field(max_length=100, index=True, description="项目的uuid")
     funct_folder_key: Optional[str]  = Field(max_length=100, index=True, default=None, description="组的uuid")
     funct_branch_key: str = Field(max_length=100, index=True, description="文档的分支")
-    funct_case_name: str = Field(max_length=50, description="用例的名称,也是标题")
+    funct_case_name: str = Field(max_length=500, description="用例的名称,也是标题")
     funct_case_priority: int = Field(max_length=50, description="用例的优先级")
     funct_case_precondition: str = Field(max_length=500, description="用例的前置条件")
     funct_case_step: str = Field(sa_type=TEXT, description="用例的步骤")

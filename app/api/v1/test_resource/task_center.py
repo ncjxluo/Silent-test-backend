@@ -50,8 +50,8 @@ async def add_task(obj:AddTaskRequest, current_user_key: str = Depends(get_curre
 
 @router.get("/get_tasks",response_model=ApiResponse[TasksResponse])
 async def get_tasks(task_label_name:str, task_condition:str, current_page:int = 1, current_count:int = 30, current_user_key: str = Depends(get_current_user)):
-    print(task_condition)
-    print(task_label_name)
+    # print(task_condition)
+    # print(task_label_name)
     res = await TaskCenterService.get_tasks(task_label_name, task_condition, current_page, current_count)
     return ApiResponse(data=res) # type: ignore
 

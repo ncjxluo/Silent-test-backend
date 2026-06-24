@@ -41,7 +41,7 @@ async def login(login_data: LoginRequest, response: Response):
         samesite="lax",  # CSRF 防护
         max_age=cookie_lifecycle
     )
-    return ApiResponse[LoginResponse](data=LoginResponse(username=user.username, user_url=user.avatar, token=access_token), message="登录成功", status=200) # type: ignore
+    return ApiResponse[LoginResponse](data=LoginResponse(username=user.username, user_url=user.avatar, access_token=access_token), message="登录成功", status=200) # type: ignore
 
 
 @router.post("/logout")

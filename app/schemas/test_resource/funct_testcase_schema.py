@@ -84,6 +84,8 @@ class FunctCaseItem(BaseModel):
     funct_case_source_ai: str
     funct_case_source_xmind: str
     funct_case_to_zentao_case: str
+    user_key: str
+    nickname: str
 
 class FunctCaseResponse(BaseModel):
 
@@ -95,3 +97,16 @@ class ZentaoProductsResponse(BaseModel):
 
 class ZentaoStoriesResponse(BaseModel):
     requirements: List
+
+class AddFunctCaseRequest(BaseModel):
+    funct_cases_list: List[dict]
+
+class DelFunctCaseRequest(BaseModel):
+    funct_project_key: str
+    funct_branch_key: str
+    funct_folder_key: str
+    funct_case_key: str
+    zentao_case_key: str
+
+class EditFunctCaseRequest(BaseModel):
+    funct_case : dict

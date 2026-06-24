@@ -3,7 +3,7 @@
 # @Author  : lwc
 # @File    : api_testcase_dao.py
 # @Description :
-
+import json
 import uuid
 
 from sqlalchemy.sql.functions import count
@@ -15,7 +15,10 @@ from app.models.str_api_case_branch import StrApiCaseBranch
 from app.models.str_api_case_folder import StrApiCaseFolder
 from app.models.str_api_test_case import StrApiTestCase
 from app.models.str_api_component import StrApiComponent
+from sqlalchemy.ext.asyncio import AsyncSession
+from app.models.str_api_case_ref import StrApiCaseRef
 from app.utils.my_util import is_empty
+from app.utils.extract_smeter_element import ExtractSmeterElement
 
 class ApiTestCaserDao:
 
@@ -90,14 +93,16 @@ class ApiTestCaserDao:
         return res_data
 
     @staticmethod
-    async def add_api_case_branch(case_project_key: str, case_branch_key: str, case_branch_name: str, is_default: int) -> dict:
+    async def add_api_case_branch(case_project_key: str, case_branch_key: str, case_branch_name: str, is_default: int, api_project_key: str, api_branch_key: str) -> dict:
         try:
             async with async_session() as session:
                 api_case_branch = StrApiCaseBranch(
                     case_project_key=case_project_key,
                     case_branch_key=case_branch_key,
                     case_branch_name=case_branch_name,
-                    is_default=is_default
+                    is_default=is_default,
+                    api_project_key=api_project_key,
+                    api_branch_key=api_branch_key
                 )
                 session.add(api_case_branch)
                 await session.commit()
@@ -106,14 +111,16 @@ class ApiTestCaserDao:
             return {"msg": "新增失败"}
 
     @staticmethod
-    async def add_api_copy_branch(case_project_key: str, case_branch_key: str, case_branch_name: str, source_key: str) -> dict:
+    async def add_api_copy_branch(case_project_key: str, case_branch_key: str, case_branch_name: str, source_key: str, api_project_key: str, api_branch_key: str) -> dict:
         try:
             async with async_session() as session:
                 api_case_branch = StrApiCaseBranch(
                     case_project_key=case_project_key,
                     case_branch_key=case_branch_key,
                     case_branch_name=case_branch_name,
-                    is_default=0
+                    is_default=0,
+                    api_project_key=api_project_key,
+                    api_branch_key=api_branch_key
                 )
                 session.add(api_case_branch)
                 source_folders = await session.execute(
@@ -155,16 +162,23 @@ class ApiTestCaserDao:
                     new_api_case = []
                     for old_api_case in source_api_list:
                         new_folder_key = folder_key_map.get(old_api_case.case_folder_key, "")
+                        case_key = str(uuid.uuid4())
                         new_api_doc = StrApiTestCase(
                             case_project_key=case_project_key,
                             case_folder_key = new_folder_key,
                             case_branch_key = case_branch_key,
+                            case_key = case_key,
                             case_name = old_api_case.case_name,
                             case_content=old_api_case.case_content,
                             case_struct_data=old_api_case.case_struct_data,
                             is_delete=old_api_case.is_delete
                         )
                         new_api_case.append(new_api_doc)
+                        ese = ExtractSmeterElement()
+                        api_case_ref = ese.parse_http_sampler_refs(json.loads(old_api_case.case_struct_data))
+                        await ApiTestCaserDao.rebuild_case_ref(session, case_project_key, case_branch_key,
+                                                               case_key, old_api_case.case_name, api_case_ref,
+                                                               api_project_key,api_branch_key)
                     session.add_all(new_api_case)
                 await session.commit()
             return {"msg": "复制分支成功"}
@@ -220,20 +234,81 @@ class ApiTestCaserDao:
 
 
     @staticmethod
-    async def edit_api_case_branch(case_branch_key: str, case_branch_name: str, case_branch_order: int) -> dict:
+    async def copy_api_case_folder(case_project_key: str, case_branch_key: str, source_case_folder_key: str, new_case_folder_key: str,
+                                  case_folder_name: str, case_folder_order: int) -> dict:
         try:
             async with async_session() as session:
+                api_case_folder = StrApiCaseFolder(
+                    case_project_key=case_project_key,
+                    case_branch_key=case_branch_key,
+                    case_folder_key=new_case_folder_key,
+                    case_folder_name=case_folder_name,
+                    case_folder_order=case_folder_order
+                )
+                session.add(api_case_folder)
+                source_apis = await session.execute(
+                    select(StrApiTestCase).where(
+                        StrApiTestCase.case_project_key == case_project_key,
+                        StrApiTestCase.case_branch_key == case_branch_key,
+                        StrApiTestCase.case_folder_key == source_case_folder_key,
+                        StrApiTestCase.is_delete == 0
+                    )
+                )
+                source_api_list = source_apis.scalars().all()
+                if source_api_list:
+                    new_api_case = []
+                    for source_api_case in source_api_list:
+                        case_key = str(uuid.uuid4())
+                        new_api_doc = StrApiTestCase(
+                            case_project_key=case_project_key,
+                            case_branch_key=case_branch_key,
+                            case_folder_key=new_case_folder_key,
+                            case_key=case_key,
+                            case_name=source_api_case.case_name,
+                            case_content=source_api_case.case_content,
+                            case_struct_data=source_api_case.case_struct_data,
+                            is_delete=source_api_case.is_delete
+                        )
+                        new_api_case.append(new_api_doc)
+                session.add_all(new_api_case)
+                await session.commit()
+            return {"msg": "复制目录成功"}
+        except Exception as e:
+            return {"msg": "复制目录失败"}
+
+
+    @staticmethod
+    async def edit_api_case_branch(case_project_key: str, case_branch_key: str, is_default: int) -> dict:
+        try:
+            async with async_session() as session:
+                # u_sql = update(StrApiCaseBranch).where(
+                #     StrApiCaseBranch.case_branch_key == case_branch_key
+                # ).values(
+                #     branch_name=case_branch_name,
+                #     branch_order=case_branch_order,
+                # )
                 u_sql = update(StrApiCaseBranch).where(
-                    StrApiCaseBranch.case_branch_key == case_branch_key
+                    and_(
+                        StrApiCaseBranch.case_project_key == case_project_key,
+                        StrApiCaseBranch.is_default == 1
+                    )
                 ).values(
-                    branch_name=case_branch_name,
-                    branch_order=case_branch_order,
+                    is_default=0
+                )
+                await session.execute(u_sql)
+                u_sql = update(StrApiCaseBranch).where(
+                    and_(
+                        StrApiCaseBranch.case_project_key == case_project_key,
+                        StrApiCaseBranch.case_branch_key == case_branch_key
+                    )
+                ).values(
+                    is_default=is_default
                 )
                 await session.execute(u_sql)
                 await session.commit()
-            return {"msg": "编辑成功"}
+            return {"msg": "设置成功"}
         except Exception as e:
-            return {"msg": "编辑失败"}
+            return {"msg": "设置失败"}
 
     @staticmethod
     async def del_api_case_branch(case_branch_key: str) -> dict:
@@ -358,7 +433,8 @@ class ApiTestCaserDao:
 
 
     @staticmethod
-    async def manage_api_testcase(case_project_key:str, case_branch_key:str, case_folder_key:str, case_key:str, case_name:str, case_content:str, case_struct_data:str):
+    async def manage_api_testcase(case_project_key:str, case_branch_key:str, case_folder_key:str, case_key:str,
+                                  case_name:str, case_content:str, case_struct_data:str, case_ref_data: list, api_project_key:str, api_branch_key:str):
         try:
             async with async_session() as session:
                 api_testcase = StrApiTestCase(
@@ -371,11 +447,43 @@ class ApiTestCaserDao:
                     case_struct_data=case_struct_data
                 )
                 await session.merge(api_testcase)
+                await ApiTestCaserDao.rebuild_case_ref(session, case_project_key, case_branch_key,
+                                                    case_key, case_name, case_ref_data, api_project_key, api_branch_key)
                 await session.commit()
             return {"msg": "编辑成功"}
         except Exception as e:
             print(e)
             return {"msg": "编辑失败"}
+
+    @staticmethod
+    async def rebuild_case_ref(session: AsyncSession, case_project_key:str, case_branch_key:str,
+                               case_key: str, case_name:str, case_ref_data: list, api_project_key:str, api_branch_key:str):
+        # query =
+        del_sql = delete(StrApiCaseRef).where(
+            and_(
+                StrApiCaseRef.case_project_key == case_project_key,
+                StrApiCaseRef.case_branch_key == case_branch_key,
+                StrApiCaseRef.case_key == case_key
+            )
+        )
+        await session.execute(del_sql)
+        ref_list = []
+        for item in case_ref_data:
+            api_case_ref = StrApiCaseRef(
+                case_project_key=case_project_key,
+                case_branch_key=case_branch_key,
+                case_key=case_key,
+                case_name=case_name,
+                operation_id=item.get("operation_id"),
+                node_id=item.get("node_id"),
+                sampler_name=item.get("sampler_name"),
+                api_project_key=api_project_key,
+                api_branch_key=api_branch_key
+            )
+            ref_list.append(api_case_ref)
+        session.add_all(ref_list)
+
+
 
     @staticmethod
     async def del_api_testcase(project_key: str, branch_key: str, case_key: str):

@@ -7,7 +7,7 @@
 import os
 from fastapi import APIRouter, Form, UploadFile, File, Depends
 from fastapi.responses import StreamingResponse
-from app.schemas.ai.ai_schema import ChatRequest
+from app.schemas.ai.ai_schema import ChatRequest, AiMarkToCaseRequest
 from typing import List
 import json
 import asyncio
@@ -188,25 +188,71 @@ async def generate_message(messages: List, file_list: List):
         content.append({"type": "text", "text": last_msg.get('content', '')})
         last_msg["content"] = content
     return result
+
+@router.post("/aiMartToCase", response_model=ApiResponse)
+async def ai_mart_to_case(obj:AiMarkToCaseRequest):
+    # print(f"传递类型：{obj}")
+    # print(f"您选择的模型为：{obj.model}")
+    llm_config = await LlmService.get_llm(obj.model)
+    print(f"您选择的模型配置为：{llm_config}")
+    if not llm_config or not llm_config[0].llm_info:
+        return ApiResponse(data={"msg": f"调用大模型失败: 未找到该模型配置或配置无效"})  # type: ignore
+    try:
+        config_dict = json.loads(llm_config[0].llm_info)
+        api_key = decrypt_with_password(config_dict.get("api_key"))
+        base_url = config_dict.get("base_url")
+        # model_name = config_dict.get("model")
+    except Exception as e:
+        return ApiResponse(data={"msg": f"调用大模型失败: 解析模型配置失败 {str(e)}"})  # type: ignore
+    if not api_key or not base_url:
+        return ApiResponse(data={"msg": f"调用大模型失败: 模型配置缺少 api_key 或 base_url"}) # type: ignore
+
+    messages = [
+        {"role": "system", "content": obj.system_prompt},
+        {"role": "user", "content": obj.messages}
+    ]
+    try:
+        client = AsyncOpenAI(
+            api_key=api_key,
+            base_url=base_url,
+            timeout=240.0
+        )
+        completion = await client.chat.completions.create(model=config_dict.get("model"), messages=messages, temperature=config_dict.get("temperature"),stream=False) # type: ignore
+        # 取出大模型返回的纯文本 JSON
+        result_content = completion.choices[0].message.content.strip()
+        # 在 result_content 取值后加清洗逻辑
+        # result_content = completion.choices[0].message.content.strip()
+        # 移除 markdown 代码块标记
+        if result_content.startswith("```json"):
+            result_content = result_content.replace("```json", "").replace("```", "").strip()
+        if result_content.startswith("```"):
+            result_content = result_content.replace("```", "").strip()
+        print(f"转换接口返回: {result_content}")
+        return ApiResponse(data={"msg": result_content}) # type: ignore
+    except Exception as e:
+        print(f"转换接口异常: {e}")
+        return ApiResponse(data={"msg": f"调用大模型失败: {str(e)}"}) # type: ignore
+
+
     #
-    # new_messages = []
-    # new_messages_content = []
-    # if file_list is not None:
-    #     for file in file_list:
-    #         image_dict = {}
-    #         with open(file.get("id"), "rb") as f:
-    #             image_bytes = f.read()
-    #             base64_images = base64.b64encode(image_bytes).decode('utf-8')
-    #         mime_type = file.get("fileType")
-    #         image_dict["type"] = "image_url"
-    #         image_dict["image_url"] = {"url": f"data:{mime_type};base64,{base64_images}"}
-    #         new_messages_content.append(image_dict)
-    #     last_message = message[-1]
-    #     for index in range(len(message) - 1):
-    #         new_messages.append(message[index])
-    #     new_messages_content.append({"type": "text", "text": last_message.get('content')})
-    #     last_message["content"] = json.dumps(new_messages_content, ensure_ascii=False)
-    #     new_messages.append(last_message)
-    #     return new_messages
-    # else:
-    #     return message
+    # stream = await client.chat.completions.create(
+    #     model=config_dict.get("model"),
+    #     messages=obj.messages,
+    #     temperature=config_dict.get("temperature"),
+    #     stream=False,  # 开启流式
+    #     # enable_thinking=True,     # 如果你的 qwen-plus 支持思考模式，可以打开
+    # )
+    # return stream
+    # message = await generate_message(obj.messages, obj.files_list)
+    # print(f"消息 {message}")
+
+    # return StreamingResponse(
+    #     real_stream_generator(client, config_dict, message),
+    #     # fake_stream_generator(obj.model, []),
+    #     media_type="text/event-stream",
+    #     headers={
+    #         "Cache-Control": "no-cache",
+    #         "Connection": "keep-alive",
+    #         "X-Accel-Buffering": "no"
+    #     }
+    # )

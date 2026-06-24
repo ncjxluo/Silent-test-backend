@@ -245,20 +245,31 @@ class ApiManagerDao:
 
 
     @staticmethod
-    async def edit_api_branch(branch_key: str, branch_name: str, branch_order: int) -> dict:
+    async def edit_api_branch(project_key:str, branch_key: str, is_default: int) -> dict:
         try:
             async with async_session() as session:
                 u_sql = update(StrApiBranch).where(
-                    StrApiBranch.branch_key == branch_key
+                    and_(
+                        StrApiBranch.project_key == project_key,
+                        StrApiBranch.is_default == 1
+                    )
                 ).values(
-                    branch_name=branch_name,
-                    branch_order=branch_order,
+                    is_default=0
+                )
+                await session.execute(u_sql)
+                u_sql = update(StrApiBranch).where(
+                    and_(
+                        StrApiBranch.project_key == project_key,
+                        StrApiBranch.branch_key == branch_key
+                    )
+                ).values(
+                    is_default=is_default
                 )
                 await session.execute(u_sql)
                 await session.commit()
-            return {"msg": "编辑成功"}
+            return {"msg": "设置成功"}
         except Exception as e:
-            return {"msg": "编辑失败"}
+            return {"msg": "设置失败"}
 
     @staticmethod
     async def del_api_branch(branch_key: str) -> dict:
