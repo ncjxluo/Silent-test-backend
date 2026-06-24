@@ -47,3 +47,4 @@ class AgentTaskResponse(BaseModel):
     plan_name: str
     case_content: str
     doc_content: str
+    type: str

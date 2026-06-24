@@ -75,7 +75,8 @@ class AgentDao:
             query = (
                 select(StrTestSuite.suite_key,StrTestPlan.plan_key,
                        StrTestPlan.plan_name,
-                       StrTestPlan.case_content,StrTestPlan.doc_content)
+                       StrTestPlan.case_content,StrTestPlan.doc_content,
+                       StrTestSuite.type)
                 .join(StrTestPlan, StrTestSuite.suite_key == StrTestPlan.suite_key).where(
                     and_(
                         StrTestSuite.suite_agent_key == agent_id,

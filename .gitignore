@@ -153,3 +153,4 @@ cython_debug/
 /dockerimages
 *.jar
 *png
+.DS_Store

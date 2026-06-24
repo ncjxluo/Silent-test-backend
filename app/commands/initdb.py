@@ -16,6 +16,9 @@ from app.models.str_sys_role_menu import StrSysRoleMenu
 from app.models.str_test_suite import StrTestSuite
 from app.models.str_test_plan import StrTestPlan
 from app.models.str_test_case import StrTestCase
+from app.models.str_ui_account import StrUiAccount
+from app.models.str_ui_case import StrUiCase
+from app.models.str_ui_env import StrUiEnv
 
 async def init_db():
     """
