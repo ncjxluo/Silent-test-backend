@@ -136,10 +136,10 @@ class StrLogDao:
                 log = result.scalars().first()
                 if not log:
                     return
-                if u_type == '0':
+                if u_type in ('0', '2') and progress != '':
                     log.progress = progress
-                else:
-                    log.content += "\n" + content  # 追加
+                if u_type in ('1', '2') and content != '':
+                    log.content = f"{log.content or ''}\n{content}"  # 追加
                 await session.commit()
         except Exception as e:
             print(f"错误:{e}")
@@ -157,6 +157,25 @@ class StrLogDao:
                     status = status
                 )
                 await session.execute(u_sql)
+                await session.commit()
+        except Exception as e:
+            print(e)
+
+    @staticmethod
+    async def append_deploy_task_log(task_id: str, progress: str, content: str, status: str = None):
+        try:
+            async with async_session() as session:
+                result = await session.execute(
+                    select(StrDeployLog).where(StrDeployLog.task_id == task_id)
+                )
+                logs = result.scalars().all()
+                for log in logs:
+                    if progress != '':
+                        log.progress = progress
+                    if content != '':
+                        log.content = f"{log.content or ''}\n{content}"
+                    if status is not None:
+                        log.status = status
                 await session.commit()
         except Exception as e:
             print(e)

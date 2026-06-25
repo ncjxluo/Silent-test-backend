@@ -27,6 +27,9 @@ class DeployLogItem(BaseModel):
     app_name: Optional[str]
     progress: Optional[str]
     content: Optional[str]
+    status: Optional[str]
+    stage: Optional[str]
+    stage_desc: Optional[str]
 
 class DeployLogResponse(BaseModel):
 
