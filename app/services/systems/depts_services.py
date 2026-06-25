@@ -9,9 +9,9 @@ from app.dao.systems.depts_dao import DeptsDao
 class DeptService:
 
     @staticmethod
-    async def get_all_dept(current_page: int, current_count: int):
-        depts = await DeptsDao.get_depts(current_page, current_count)
-        total_count = await DeptsDao.get_depts_count()
+    async def get_all_dept(current_page: int, current_count: int, fuzzy_search: str = None):
+        depts = await DeptsDao.get_depts(current_page, current_count, fuzzy_search)
+        total_count = await DeptsDao.get_depts_count(fuzzy_search)
         return {"total_count": total_count[0], "depts": depts}
 
     @staticmethod

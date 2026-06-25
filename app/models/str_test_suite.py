@@ -8,12 +8,15 @@ import uuid
 from sqlmodel import Field,SQLModel
 from typing import Optional
 from datetime import datetime
-from sqlalchemy import SMALLINT
+from sqlalchemy import SMALLINT, Index
 
 
 class StrTestSuite(SQLModel, table=True):
 
     __tablename__ = 'str_test_suite'
+    __table_args__ = (
+        Index("idx_str_test_suite_type_created_suite", "type", "created_at", "suite_key"),
+    )
 
     id: Optional[int] = Field(default=None, primary_key=True)
     user_key: str = Field( max_length=100, description="执行这个任务的用户id")
@@ -27,4 +30,3 @@ class StrTestSuite(SQLModel, table=True):
     updated_at: int = Field(default_factory=lambda: int(datetime.now().timestamp() * 1000),sa_column_kwargs={
             "onupdate": lambda: int(datetime.now().timestamp() * 1000)
         })
-

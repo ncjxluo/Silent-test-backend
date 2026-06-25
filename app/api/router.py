@@ -17,6 +17,7 @@ from app.api.v1.test_resource import task_center, funct_testcase
 from app.api.v1.ai import ai_chat
 from app.api.v1.uiauto import ui_auto
 from app.api.v1.uireport import ui_report
+from app.api.v1.logs_center import operation_log, deploy_log
 
 api_router = APIRouter()
 
@@ -44,3 +45,5 @@ api_router.include_router(funct_testcase.router, prefix="/funct_testcase", tags=
 api_router.include_router(ai_chat.router, prefix="/ai", tags=["ai"])
 api_router.include_router(ui_auto.router, prefix="/uiauto", tags=["uiauto"])
 api_router.include_router(ui_report.router, prefix="/uireport", tags=["uireport"])
+api_router.include_router(operation_log.router, prefix="/logs_center", tags=["logs_center"])
+api_router.include_router(deploy_log.router, prefix="/logs_center", tags=["logs_center"])

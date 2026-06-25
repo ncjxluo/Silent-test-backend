@@ -7,24 +7,46 @@
 from app.core.db import async_session
 from app.models.str_sys_dept import StrSysDept
 from sqlmodel import select,delete,update
-from sqlalchemy import func
+from sqlalchemy import func, or_
 
 
 class DeptsDao:
 
     @staticmethod
-    async def get_depts(current_page: int, current_count: int):
+    def _depts_filter(fuzzy_search: str = None):
+        if not fuzzy_search:
+            return None
+        keyword = f"%{fuzzy_search}%"
+        conditions = [
+            StrSysDept.dept_name.like(keyword),
+            StrSysDept.dept_key.like(keyword),
+        ]
+        if "启用" in fuzzy_search:
+            conditions.append(StrSysDept.status == 1)
+        if "禁用" in fuzzy_search:
+            conditions.append(StrSysDept.status == 0)
+        return or_(*conditions)
+
+    @staticmethod
+    async def get_depts(current_page: int, current_count: int, fuzzy_search: str = None):
         async with async_session() as session:
-            query = select(StrSysDept).order_by(StrSysDept.created_at).offset(
+            query = select(StrSysDept)
+            dept_filter = DeptsDao._depts_filter(fuzzy_search)
+            if dept_filter is not None:
+                query = query.where(dept_filter)
+            query = query.order_by(StrSysDept.created_at).offset(
                 (current_page - 1) * current_count).limit(current_count)
             result = await session.execute(query)
             depts = result.scalars().all()
         return depts
 
     @staticmethod
-    async def get_depts_count():
+    async def get_depts_count(fuzzy_search: str = None):
         async with async_session() as session:
             query = select(func.count(StrSysDept.dept_key))
+            dept_filter = DeptsDao._depts_filter(fuzzy_search)
+            if dept_filter is not None:
+                query = query.where(dept_filter)
             result = await session.execute(query)
             dept_count = result.one()
         return dept_count

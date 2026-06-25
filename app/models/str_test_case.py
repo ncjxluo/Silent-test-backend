@@ -7,13 +7,16 @@
 import uuid
 from sqlmodel import Field,SQLModel
 from typing import Optional
-from sqlalchemy import TEXT
+from sqlalchemy import TEXT, Index
 from datetime import datetime
 
 
 class StrTestCase(SQLModel, table=True):
 
     __tablename__ = 'str_test_case'
+    __table_args__ = (
+        Index("idx_str_test_case_suite_status", "suite_key", "case_status"),
+    )
 
     id: Optional[int] = Field(default=None, primary_key=True)
     suite_key: str = Field(max_length=100, index=True, description="测试任务的key")

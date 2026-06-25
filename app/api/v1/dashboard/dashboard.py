@@ -11,7 +11,7 @@ from app.core.dependencies import get_current_user
 from app.services.menu.menu_services import MenuServices
 from app.schemas.workbench.menu_schema import MenuResponse
 from app.services.dashboard.dashboard_service import DashboardService
-from app.schemas.systems.manage import NoticeResponse,MemoRequest,MemosResponse,EditMemoRequest,DelMemoRequest
+from app.schemas.systems.manage import NoticeResponse,MemoRequest,MemosResponse,EditMemoRequest,DelMemoRequest,IfaceAutomationStatisticsResponse
 from app.schemas.base import ApiResponse
 from typing import List
 
@@ -35,6 +35,12 @@ async def get_notice(current_user_key: str = Depends(get_current_user)):
 async def get_memo(current_page:int = 1, current_count:int = 30, current_user_key: str = Depends(get_current_user)):
     memos = await DashboardService.get_memos(current_user_key, current_page, current_count)
     return ApiResponse(data=memos) # type: ignore
+
+
+@router.get("/get_iface_automation_statistics", response_model=ApiResponse[IfaceAutomationStatisticsResponse])
+async def get_iface_automation_statistics(current_user_key: str = Depends(get_current_user)):
+    statistics = await DashboardService.get_iface_automation_statistics()
+    return ApiResponse(data=statistics) # type: ignore
 
 
 @router.post("/add_memo",response_model=ApiResponse)

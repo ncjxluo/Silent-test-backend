@@ -10,7 +10,7 @@ from datetime import timedelta
 from jose import jwt,JWTError
 import arrow
 from app.utils.helper import get_config
-from app.utils.custom_exception import exception_401, exception_403
+from app.utils.custom_exception import exception_401
 
 
 SECRET_KEY=get_config().get("base").get("secret_key")
@@ -55,9 +55,9 @@ def refresh_token(token: str) -> str:
     """
     try:
         if not token:
-            raise exception_403
+            raise exception_401
         user_key = verify_token(token)
         access_token = create_token({"sub": user_key}, timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES))
         return access_token
     except HTTPException:
-        raise exception_403
+        raise exception_401

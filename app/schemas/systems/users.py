@@ -39,8 +39,15 @@ class UserRequest(BaseModel):
     dept_key: str
     role_key: str
 
+class EditUserRequest(UserRequest):
+    user_key: str
+
 class DelUserRequest(BaseModel):
     user_key: str
+
+class ChangePasswordRequest(BaseModel):
+    old_password: str
+    new_password: str
 
 class StatisticsInfoResponse(BaseModel):
 

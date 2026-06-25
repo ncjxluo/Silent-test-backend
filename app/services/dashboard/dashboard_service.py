@@ -4,9 +4,16 @@
 # @File    : dashboard_service.py
 # @Description : 仪表盘中的业务逻辑
 
+from datetime import datetime, timedelta
+from typing import Optional
+
+from app.dao.dashboard.dashboard_dao import DashboardDao
 from app.dao.systems.manage_dao import ManageDao
 
 class DashboardService:
+
+    _iface_statistics_cache: Optional[dict] = None
+    _iface_statistics_cache_expired_at: Optional[datetime] = None
 
     @staticmethod
     async def get_notice() -> dict:
@@ -32,4 +39,19 @@ class DashboardService:
     @staticmethod
     async def edit_memo(memo_key:str, memo_complete:str) -> dict:
         data = await ManageDao.edit_memo(memo_key, memo_complete)
+        return data
+
+    @staticmethod
+    async def get_iface_automation_statistics() -> dict:
+        now = datetime.now()
+        if (
+            DashboardService._iface_statistics_cache
+            and DashboardService._iface_statistics_cache_expired_at
+            and DashboardService._iface_statistics_cache_expired_at > now
+        ):
+            return DashboardService._iface_statistics_cache
+
+        data = await DashboardDao.get_iface_automation_statistics()
+        DashboardService._iface_statistics_cache = data
+        DashboardService._iface_statistics_cache_expired_at = now + timedelta(seconds=60)
         return data

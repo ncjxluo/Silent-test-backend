@@ -46,3 +46,18 @@ class MemosResponse(BaseResponseModel):
 
     total_count: int
     memos: List[MemoItemResponse]
+
+
+class BugPieItemResponse(BaseResponseModel):
+
+    name: str
+    value: int
+
+
+class IfaceAutomationStatisticsResponse(BaseResponseModel):
+
+    managed_interface_count: int
+    managed_case_count: int
+    execution_task_count: int
+    recent_day_bug_count: int
+    bug_pie_data: List[BugPieItemResponse]

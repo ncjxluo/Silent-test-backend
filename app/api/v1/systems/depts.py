@@ -14,8 +14,8 @@ from app.schemas.systems.depts import DeptRequest,DeptResponse,DelDeptRequest,Ed
 router = APIRouter()
 
 @router.get("/get_depts",response_model=ApiResponse[DeptResponse])
-async def get_depts(current_user_key: str = Depends(get_current_user), current_page:int = 1, current_count:int = 30):
-    dept_res = await DeptService.get_all_dept(current_page, current_count)
+async def get_depts(current_user_key: str = Depends(get_current_user), current_page:int = 1, current_count:int = 30, fuzzy_search:str = None):
+    dept_res = await DeptService.get_all_dept(current_page, current_count, fuzzy_search)
     return ApiResponse(data=dept_res) # type: ignore
 
 

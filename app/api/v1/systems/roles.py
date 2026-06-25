@@ -15,8 +15,8 @@ from typing import List
 router = APIRouter()
 
 @router.get("/get_roles",response_model=ApiResponse[RoleResponse])
-async def get_roles(current_user_key: str = Depends(get_current_user), current_page:int = 1, current_count:int = 30):
-    res = await RolesService.get_all_role(current_page, current_count)
+async def get_roles(current_user_key: str = Depends(get_current_user), current_page:int = 1, current_count:int = 30, fuzzy_search:str = None):
+    res = await RolesService.get_all_role(current_page, current_count, fuzzy_search)
     return ApiResponse(data=res) # type: ignore
 
 

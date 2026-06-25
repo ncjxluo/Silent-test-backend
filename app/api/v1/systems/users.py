@@ -8,26 +8,40 @@ from fastapi import APIRouter, Depends
 from app.core.dependencies import get_current_user
 from app.schemas.base import ApiResponse
 from app.services.systems.users_services import UserService
-from app.schemas.systems.users import UsersResponse,UserRequest,DelUserRequest,StatisticsInfoResponse
+from app.schemas.systems.users import UsersResponse,UserRequest,EditUserRequest,DelUserRequest,StatisticsInfoResponse,ChangePasswordRequest
+from app.utils.str_operation_decorator import log_operation
 
 
 router = APIRouter()
 
 @router.get("/get_users",response_model=ApiResponse[UsersResponse])
-async def get_users(current_user_key: str = Depends(get_current_user), current_page:int = 1, current_count:int = 30, i_type:int = 0):
-    users_res = await UserService.get_all_users(current_user_key, current_page, current_count, i_type)
+async def get_users(current_user_key: str = Depends(get_current_user), current_page:int = 1, current_count:int = 30, i_type:int = 0, fuzzy_search:str = None):
+    users_res = await UserService.get_all_users(current_user_key, current_page, current_count, i_type, fuzzy_search)
     return ApiResponse(data=users_res) # type: ignore
 
 
 @router.post("/addition_user",response_model=ApiResponse)
+@log_operation(module="用户管理", operation="新增", content="新增用户")
 async def addition_dept(user:UserRequest, current_user_key: str = Depends(get_current_user)):
     res = await UserService.addition_user(user.username, user.nickname, user.email, user.phone, user.status, user.dept_key, user.role_key)
     return ApiResponse(data=res) # type: ignore
 
+@router.post("/edit_user",response_model=ApiResponse)
+@log_operation(module="用户管理", operation="修改", content="修改用户")
+async def edit_user(user:EditUserRequest, current_user_key: str = Depends(get_current_user)):
+    res = await UserService.edit_user(user.user_key, user.username, user.nickname, user.email, user.phone, user.status, user.dept_key, user.role_key)
+    return ApiResponse(data=res) # type: ignore
+
 @router.post("/del_user",response_model=ApiResponse)
+@log_operation(module="用户管理", operation="删除", content="删除用户")
 async def del_dept(user:DelUserRequest, current_user_key: str = Depends(get_current_user)):
     print(user.user_key)
     res = await UserService.del_user(user.user_key)
+    return ApiResponse(data=res) # type: ignore
+
+@router.post("/change_password",response_model=ApiResponse)
+async def change_password(obj:ChangePasswordRequest, current_user_key: str = Depends(get_current_user)):
+    res = await UserService.change_password(current_user_key, obj.old_password, obj.new_password)
     return ApiResponse(data=res) # type: ignore
 
 @router.get("/get_user_statistic",response_model=ApiResponse[StatisticsInfoResponse])

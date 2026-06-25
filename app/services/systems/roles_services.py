@@ -10,9 +10,9 @@ from typing import List
 class RolesService:
 
     @staticmethod
-    async def get_all_role(current_page: int, current_count: int):
-        roles = await RolesDao.get_roles(current_page, current_count)
-        total_count = await RolesDao.get_roles_count()
+    async def get_all_role(current_page: int, current_count: int, fuzzy_search: str = None):
+        roles = await RolesDao.get_roles(current_page, current_count, fuzzy_search)
+        total_count = await RolesDao.get_roles_count(fuzzy_search)
         return {"total_count": total_count[0], "roles": roles}
 
     @staticmethod

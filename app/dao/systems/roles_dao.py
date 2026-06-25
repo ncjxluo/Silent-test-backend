@@ -8,7 +8,7 @@ from app.core.db import async_session
 from app.models.str_sys_role import StrSysRole
 from app.models.str_sys_role_menu import StrSysRoleMenu
 from sqlmodel import select,delete,update,insert
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from typing import List,Set
 import uuid
 
@@ -16,18 +16,36 @@ import uuid
 class RolesDao:
 
     @staticmethod
-    async def get_roles(current_page: int, current_count: int):
+    def _roles_filter(fuzzy_search: str = None):
+        if not fuzzy_search:
+            return None
+        keyword = f"%{fuzzy_search}%"
+        return or_(
+            StrSysRole.role_key.like(keyword),
+            StrSysRole.role_name.like(keyword),
+            StrSysRole.description.like(keyword),
+        )
+
+    @staticmethod
+    async def get_roles(current_page: int, current_count: int, fuzzy_search: str = None):
         async with async_session() as session:
-            query = select(StrSysRole).where(StrSysRole.is_delete != 1).order_by(StrSysRole.created_at).offset(
+            query = select(StrSysRole).where(StrSysRole.is_delete != 1)
+            role_filter = RolesDao._roles_filter(fuzzy_search)
+            if role_filter is not None:
+                query = query.where(role_filter)
+            query = query.order_by(StrSysRole.created_at).offset(
                 (current_page - 1) * current_count).limit(current_count)
             result = await session.execute(query)
             roles = result.scalars().all()
         return roles
 
     @staticmethod
-    async def get_roles_count():
+    async def get_roles_count(fuzzy_search: str = None):
         async with async_session() as session:
-            query = select(func.count(StrSysRole.role_key))
+            query = select(func.count(StrSysRole.role_key)).where(StrSysRole.is_delete != 1)
+            role_filter = RolesDao._roles_filter(fuzzy_search)
+            if role_filter is not None:
+                query = query.where(role_filter)
             result = await session.execute(query)
             role_count = result.one()
         return role_count

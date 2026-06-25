@@ -9,12 +9,15 @@ from typing import Optional
 from datetime import datetime
 from sqlalchemy.dialects.mysql import LONGTEXT, TEXT
 import uuid
-from sqlalchemy import SMALLINT
+from sqlalchemy import SMALLINT, Index
 
 
 class StrApiTestCase(SQLModel, table=True):
 
     __tablename__ = 'str_api_test_case'
+    __table_args__ = (
+        Index("idx_str_api_test_case_is_delete", "is_delete"),
+    )
 
     case_key:str = Field(max_length=100, primary_key=True, default_factory=lambda: str(uuid.uuid4()), description="文档的uuid")
     case_project_key: str = Field(max_length=100, index=True, description="项目的uuid")

@@ -11,9 +11,9 @@ import uuid
 class UserService:
 
     @staticmethod
-    async def get_all_users(user_key: str, current_page: int, current_count: int, i_type:int):
-        users = await UsersDao.get_users(user_key, current_page, current_count, i_type)
-        total_count = await UsersDao.get_users_count(user_key)
+    async def get_all_users(user_key: str, current_page: int, current_count: int, i_type:int, fuzzy_search: str = None):
+        users = await UsersDao.get_users(user_key, current_page, current_count, i_type, fuzzy_search)
+        total_count = await UsersDao.get_users_count(user_key, i_type, fuzzy_search)
         return {"total_count": total_count[0], "users": users}
 
     @staticmethod
@@ -23,8 +23,18 @@ class UserService:
         return res
 
     @staticmethod
+    async def edit_user(user_key: str, username: str, nickname: str, email:str, phone:str, status: int, dept_key:str, role_key:str):
+        res = await UsersDao.edit_user(user_key, username, nickname, email, phone, status, dept_key, role_key)
+        return res
+
+    @staticmethod
     async def del_user(user_key: str):
         res = await UsersDao.del_user(user_key)
+        return res
+
+    @staticmethod
+    async def change_password(user_key: str, old_password: str, new_password: str):
+        res = await UsersDao.change_password(user_key, old_password, new_password)
         return res
 
     @staticmethod
