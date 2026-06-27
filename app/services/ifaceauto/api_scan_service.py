@@ -1,0 +1,838 @@
+# -*- coding: utf-8 -*-
+# @Time    : 2026/6/24
+# @Author  : lwc
+# @File    : api_scan_service.py
+# @Description : 接口扫描service
+
+import asyncio
+import json
+import uuid
+from datetime import datetime
+from typing import Any, Dict, List, Optional, Set, Tuple
+
+import httpx
+
+from app.dao.ifaceauto.api_scan_dao import ApiScanDao
+
+
+class ApiScanService:
+    RISK_ORDER = {"low": 1, "medium": 2, "high": 3}
+    HTTP_METHODS = {"get", "post", "put", "delete", "patch", "head", "options"}
+
+    @staticmethod
+    async def start_api_scan_task(task_name: str, api_project_key: str, api_branch_key: str,
+                                  scan_url: str, current_user_key: str):
+        task_key = str(uuid.uuid4())
+        data = await ApiScanDao.create_scan_task(
+            task_key, task_name or "接口扫描任务", api_project_key, api_branch_key, scan_url, current_user_key
+        )
+        if data.get("msg") == "任务创建成功":
+            asyncio.create_task(
+                ApiScanService.run_scan_task(task_key, api_project_key, api_branch_key, scan_url)
+            )
+        return {"msg": data.get("msg"), "task_key": task_key}
+
+    @staticmethod
+    async def run_scan_task(task_key: str, api_project_key: str, api_branch_key: str, scan_url: str):
+        try:
+            await ApiScanDao.update_scan_task_status(
+                task_key,
+                status='running',
+                progress=1,
+                started_at=datetime.now()
+            )
+            await ApiScanService._write_task_log(task_key, f"开始扫描任务，扫描地址: {scan_url}")
+            await ApiScanService._write_task_log(task_key, "开始拉取远端接口文档")
+
+            openapi_data = await ApiScanService._pull_remote_openapi(scan_url)
+            await ApiScanDao.update_scan_task_status(task_key, status='running', progress=10)
+            await ApiScanService._write_task_log(
+                task_key, f"拉取成功，检测到 OpenAPI 版本 {openapi_data.get('openapi', 'unknown')}"
+            )
+
+            await ApiScanService._write_task_log(task_key, "开始解析远端接口")
+            remote_docs = ApiScanService._parse_openapi_to_docs(openapi_data)
+            await ApiScanDao.update_scan_task_status(task_key, status='running', progress=35)
+            await ApiScanService._write_task_log(task_key, f"获取到 {len(remote_docs)} 个接口")
+
+            await ApiScanService._write_task_log(task_key, "开始加载本地接口文档")
+            local_raw_docs = await ApiScanDao.get_local_api_docs(api_project_key, api_branch_key)
+            local_docs = [ApiScanService._normalize_local_doc(item) for item in local_raw_docs]
+            await ApiScanDao.update_scan_task_status(task_key, status='running', progress=50)
+            await ApiScanService._write_task_log(task_key, f"当前分支已有 {len(local_docs)} 个接口")
+
+            await ApiScanService._write_task_log(task_key, "开始 Diff 分析")
+            changes, details, summary = ApiScanService._diff_docs(
+                task_key, api_project_key, api_branch_key, local_docs, remote_docs
+            )
+            await ApiScanDao.update_scan_task_status(task_key, status='running', progress=75)
+            await ApiScanService._write_task_log(
+                task_key,
+                f"Diff 完成，新增 {summary['added_count']} 个，删除 {summary['removed_count']} 个，变更 {summary['changed_count']} 个"
+            )
+
+            await ApiScanService._write_task_log(task_key, "开始影响用例分析")
+            total_affected_case_count = await ApiScanService._fill_case_impact_counts(
+                api_project_key, api_branch_key, changes
+            )
+            await ApiScanDao.update_scan_task_status(task_key, status='running', progress=90)
+            await ApiScanService._write_task_log(task_key, f"影响分析完成，共影响 {total_affected_case_count} 条用例")
+
+            await ApiScanDao.batch_save_scan_result(changes, details)
+            await ApiScanDao.finish_scan_task(
+                task_key=task_key,
+                total_api_count=len(remote_docs),
+                matched_api_count=summary["matched_count"],
+                added_count=summary["added_count"],
+                removed_count=summary["removed_count"],
+                changed_count=summary["changed_count"],
+                affected_case_count=total_affected_case_count
+            )
+            await ApiScanService._write_task_log(task_key, "扫描任务完成")
+        except Exception as e:
+            print(e)
+            await ApiScanDao.update_scan_task_status(
+                task_key,
+                status='failed',
+                progress=100,
+                error_message=str(e),
+                finished_at=datetime.now()
+            )
+            await ApiScanService._write_task_log(task_key, f"扫描任务失败: {e}", log_level='error')
+
+    @staticmethod
+    async def get_api_scan_tasks(api_project_key: str = None, api_branch_key: str = None):
+        return await ApiScanDao.get_scan_tasks(api_project_key, api_branch_key)
+
+    @staticmethod
+    async def get_api_scan_logs(task_key: str):
+        logs = await ApiScanDao.get_scan_logs(task_key)
+        return [
+            {
+                "time": item.created_at.strftime("%H:%M:%S"),
+                "content": item.content,
+                "log_level": item.log_level
+            }
+            for item in logs
+        ]
+
+    @staticmethod
+    async def get_api_scan_changes(task_key: str):
+        return await ApiScanDao.get_scan_changes(task_key)
+
+    @staticmethod
+    async def get_api_scan_change_detail(change_key: str):
+        change = await ApiScanDao.get_scan_change(change_key)
+        details = await ApiScanDao.get_scan_change_details(change_key)
+
+        impact_cases = []
+        target_operation_ids = []
+        if change:
+            if change.operation_id_old:
+                target_operation_ids.append(change.operation_id_old)
+            elif change.operation_id_new and change.change_type != 'added':
+                target_operation_ids.append(change.operation_id_new)
+
+            case_refs = await ApiScanDao.get_case_refs_by_operation_ids(
+                change.api_project_key, change.api_branch_key, list(set(target_operation_ids))
+            )
+            impact_cases = [
+                {
+                    "case_key": item["case_key"],
+                    "case_name": item["case_name"],
+                    "case_branch_key": item["case_branch_key"],
+                    "node_id": item["node_id"],
+                    "sampler_name": item["sampler_name"],
+                    "level": change.risk_level,
+                    "reason": ApiScanService._build_impact_reason(change.change_type, change.label)
+                }
+                for item in case_refs
+            ]
+
+        return {
+            "change_key": change.change_key if change else "",
+            "label": change.label if change else "",
+            "change_type": change.change_type if change else "",
+            "status": change.status if change else "",
+            "risk_level": change.risk_level if change else "low",
+            "match_type": change.match_type if change else "",
+            "old_snapshot": change.old_snapshot if change and change.old_snapshot else "{}",
+            "new_snapshot": change.new_snapshot if change and change.new_snapshot else "{}",
+            "change_details": [
+                {
+                    "label": item.label,
+                    "value": item.reason,
+                    "risk_level": item.risk_level,
+                    "section": item.section,
+                    "detail_type": item.detail_type,
+                    "field_path": item.field_path
+                }
+                for item in details
+            ],
+            "impact_cases": impact_cases
+        }
+
+    @staticmethod
+    async def update_api_scan_change_status(change_key: str, status: str):
+        return await ApiScanDao.update_scan_change_status(change_key, status)
+
+    @staticmethod
+    async def _pull_remote_openapi(scan_url: str) -> dict:
+        async with httpx.AsyncClient(timeout=60.0, follow_redirects=True) as client:
+            response = await client.get(scan_url)
+            response.raise_for_status()
+            data = response.json()
+        if not isinstance(data, dict) or "paths" not in data:
+            raise ValueError("远端返回的数据不是合法的 OpenAPI JSON")
+        return data
+
+    @staticmethod
+    async def _write_task_log(task_key: str, content: str, log_level: str = 'info'):
+        await ApiScanDao.add_scan_log(task_key, content, log_level)
+
+    @staticmethod
+    def _parse_openapi_to_docs(openapi_data: dict) -> List[dict]:
+        docs = []
+        components = openapi_data.get("components", {})
+        paths = openapi_data.get("paths", {})
+        for path, path_item in paths.items():
+            common_parameters = path_item.get("parameters", []) if isinstance(path_item, dict) else []
+            for method, operation in path_item.items():
+                if method.lower() not in ApiScanService.HTTP_METHODS:
+                    continue
+                docs.append(
+                    ApiScanService._normalize_remote_doc(
+                        path, method, operation, components, common_parameters
+                    )
+                )
+        return docs
+
+    @staticmethod
+    def _normalize_remote_doc(path: str, method: str, operation: dict, components: dict,
+                              common_parameters: Optional[List[dict]] = None) -> dict:
+        all_parameters = []
+        if common_parameters:
+            all_parameters.extend(common_parameters)
+        all_parameters.extend(operation.get("parameters", []))
+
+        req_params = []
+        req_required = []
+        if all_parameters:
+            req_params, req_required = ApiScanService._parse_operation_parameters(all_parameters, components)
+
+        request_body = operation.get("requestBody", {})
+        req_content_type = ""
+        if request_body:
+            body_content = request_body.get("content", {})
+            req_content_type, body_schema = ApiScanService._pick_content_schema(body_content)
+            if body_schema:
+                req_params = ApiScanService._schema_to_param_tree(body_schema, components)
+                req_required = [
+                    item["name"] for item in req_params if item.get("required") is True
+                ]
+
+        responses = operation.get("responses", {})
+        doc_res_status, response_info = ApiScanService._pick_response(responses)
+        doc_res_content_type = "*/*"
+        doc_res_params = []
+        if response_info:
+            res_content = response_info.get("content", {})
+            doc_res_content_type, response_schema = ApiScanService._pick_content_schema(res_content)
+            if response_schema:
+                doc_res_params = ApiScanService._schema_to_param_tree(response_schema, components)
+
+        doc_name = (
+            operation.get("summary")
+            or operation.get("description")
+            or operation.get("operationId")
+            or f"{method.upper()} {path}"
+        )
+        doc_desc = operation.get("description") or ""
+        operation_id = operation.get("operationId") or doc_name
+
+        return {
+            "doc_key": None,
+            "project_key": None,
+            "branch_key": None,
+            "doc_name": doc_name,
+            "doc_path": ApiScanService._normalize_path(path),
+            "doc_method": method.upper(),
+            "doc_operationId": operation_id,
+            "doc_req_content_type": req_content_type,
+            "doc_req_params": req_params,
+            "doc_req_required": req_required,
+            "doc_res_status": doc_res_status,
+            "doc_res_content_type": doc_res_content_type or "*/*",
+            "doc_res_params": doc_res_params,
+            "doc_res_required": [],
+            "doc_desc": doc_desc,
+            "match_key": ApiScanService._build_match_key(method.upper(), path)
+        }
+
+    @staticmethod
+    def _normalize_local_doc(item: dict) -> dict:
+        method = (item.get("doc_method") or "").upper()
+        path = item.get("doc_path") or ""
+        return {
+            "doc_key": item.get("doc_key"),
+            "project_key": item.get("project_key"),
+            "branch_key": item.get("branch_key"),
+            "doc_name": item.get("doc_name") or "",
+            "doc_path": ApiScanService._normalize_path(path),
+            "doc_method": method,
+            "doc_operationId": item.get("doc_operationId") or "",
+            "doc_req_content_type": item.get("doc_req_content_type") or "",
+            "doc_req_params": ApiScanService._safe_json_loads(item.get("doc_req_params"), []),
+            "doc_req_required": ApiScanService._safe_json_loads(item.get("doc_req_required"), []),
+            "doc_res_status": item.get("doc_res_status") or "200",
+            "doc_res_content_type": item.get("doc_res_content_type") or "*/*",
+            "doc_res_params": ApiScanService._safe_json_loads(item.get("doc_res_params"), []),
+            "doc_res_required": ApiScanService._safe_json_loads(item.get("doc_res_required"), []),
+            "doc_desc": item.get("doc_desc") or "",
+            "match_key": ApiScanService._build_match_key(method, path)
+        }
+
+    @staticmethod
+    def _safe_json_loads(value: Any, default: Any):
+        if value in [None, ""]:
+            return default
+        if isinstance(value, (list, dict)):
+            return value
+        try:
+            return json.loads(value)
+        except Exception:
+            return default
+
+    @staticmethod
+    def _build_match_key(method: str, path: str) -> str:
+        return f"{method.upper()} {ApiScanService._normalize_path(path)}"
+
+    @staticmethod
+    def _normalize_path(path: str) -> str:
+        path = (path or "").strip()
+        if not path:
+            return "/"
+        if not path.startswith("/"):
+            path = f"/{path}"
+        if len(path) > 1 and path.endswith("/"):
+            path = path.rstrip("/")
+        return path
+
+    @staticmethod
+    def _pick_content_schema(content: dict) -> Tuple[str, Optional[dict]]:
+        if not isinstance(content, dict) or not content:
+            return "", None
+        for content_type, content_item in content.items():
+            schema = content_item.get("schema")
+            if schema:
+                return content_type, schema
+        return "", None
+
+    @staticmethod
+    def _pick_response(responses: dict) -> Tuple[str, dict]:
+        if not isinstance(responses, dict) or not responses:
+            return "200", {}
+        if "200" in responses:
+            return "200", responses["200"]
+        for code in responses:
+            if str(code).startswith("2"):
+                return str(code), responses[code]
+        first_key = next(iter(responses))
+        return str(first_key), responses[first_key]
+
+    @staticmethod
+    def _parse_operation_parameters(parameters: List[dict], components: dict) -> Tuple[List[dict], List[str]]:
+        req_params = []
+        req_required = []
+        for param in parameters:
+            schema = ApiScanService._resolve_schema(param.get("schema", {}), components)
+            param_type = ApiScanService._get_schema_type(schema)
+            item = {
+                "name": param.get("name", ""),
+                "type": param_type,
+                "desc": param.get("description", ""),
+                "required": bool(param.get("required", False))
+            }
+            req_params.append(item)
+            if item["required"]:
+                req_required.append(item["name"])
+        return req_params, req_required
+
+    @staticmethod
+    def _resolve_schema(schema: Optional[dict], components: dict, visited: Optional[Set[str]] = None) -> dict:
+        if not schema:
+            return {}
+        if visited is None:
+            visited = set()
+
+        if "$ref" in schema:
+            ref_name = schema["$ref"].split("/")[-1]
+            if ref_name in visited:
+                return {}
+            target_schema = components.get("schemas", {}).get(ref_name, {})
+            merged = dict(target_schema)
+            overlay = {k: v for k, v in schema.items() if k != "$ref"}
+            merged.update(overlay)
+            return ApiScanService._resolve_schema(merged, components, visited | {ref_name})
+
+        if "allOf" in schema:
+            merged_schema: Dict[str, Any] = {
+                "type": "object",
+                "properties": {},
+                "required": []
+            }
+            for sub_schema in schema.get("allOf", []):
+                resolved = ApiScanService._resolve_schema(sub_schema, components, visited)
+                merged_schema["properties"].update(resolved.get("properties", {}))
+                merged_schema["required"].extend(resolved.get("required", []))
+                if resolved.get("description") and not merged_schema.get("description"):
+                    merged_schema["description"] = resolved.get("description")
+                if resolved.get("type") and resolved.get("type") != "object":
+                    merged_schema["type"] = resolved.get("type")
+                    if resolved.get("items"):
+                        merged_schema["items"] = resolved.get("items")
+            return merged_schema
+
+        resolved_schema = dict(schema)
+        if "items" in resolved_schema and isinstance(resolved_schema["items"], dict):
+            resolved_schema["items"] = ApiScanService._resolve_schema(
+                resolved_schema["items"], components, visited
+            )
+        return resolved_schema
+
+    @staticmethod
+    def _get_schema_type(schema: dict) -> str:
+        if not schema:
+            return "string"
+        if schema.get("type"):
+            return schema.get("type")
+        if schema.get("properties"):
+            return "object"
+        if schema.get("items"):
+            return "array"
+        return "string"
+
+    @staticmethod
+    def _schema_to_param_tree(schema: dict, components: dict) -> List[dict]:
+        resolved_schema = ApiScanService._resolve_schema(schema, components)
+        schema_type = ApiScanService._get_schema_type(resolved_schema)
+        if schema_type == "object":
+            return ApiScanService._build_object_children(resolved_schema, components)
+        if schema_type == "array":
+            item_schema = resolved_schema.get("items", {})
+            item_type = ApiScanService._get_schema_type(item_schema)
+            if item_type == "object":
+                return ApiScanService._build_object_children(item_schema, components)
+            return []
+        return []
+
+    @staticmethod
+    def _build_object_children(schema: dict, components: dict) -> List[dict]:
+        properties = schema.get("properties", {}) or {}
+        required_set = set(schema.get("required", []) or [])
+        children = []
+        for name, prop_schema in properties.items():
+            children.append(
+                ApiScanService._build_param_node(
+                    name, prop_schema, components, name in required_set
+                )
+            )
+        return children
+
+    @staticmethod
+    def _build_param_node(name: str, schema: dict, components: dict, required: bool) -> dict:
+        resolved_schema = ApiScanService._resolve_schema(schema, components)
+        schema_type = ApiScanService._get_schema_type(resolved_schema)
+        node = {
+            "name": name,
+            "type": schema_type,
+            "desc": resolved_schema.get("description", ""),
+            "required": required
+        }
+        if schema_type == "object":
+            node["children"] = ApiScanService._build_object_children(resolved_schema, components)
+        elif schema_type == "array":
+            items_schema = resolved_schema.get("items", {})
+            item_type = ApiScanService._get_schema_type(items_schema)
+            if item_type == "object":
+                node["children"] = ApiScanService._build_object_children(items_schema, components)
+            else:
+                node["children"] = []
+        return node
+
+    @staticmethod
+    def _diff_docs(task_key: str, api_project_key: str, api_branch_key: str, local_docs: List[dict],
+                   remote_docs: List[dict]) -> Tuple[List[dict], List[dict], dict]:
+        local_by_match_key = {}
+        local_by_operation_id = {}
+        for doc in local_docs:
+            local_by_match_key[doc["match_key"]] = doc
+            if doc.get("doc_operationId") and doc["doc_operationId"] not in local_by_operation_id:
+                local_by_operation_id[doc["doc_operationId"]] = doc
+
+        matched_local_doc_keys = set()
+        changes = []
+        details = []
+        matched_count = 0
+        added_count = 0
+        removed_count = 0
+        changed_count = 0
+
+        for remote_doc in remote_docs:
+            local_doc = None
+            match_type = "new_only"
+
+            match_doc = local_by_match_key.get(remote_doc["match_key"])
+            if match_doc and match_doc["doc_key"] not in matched_local_doc_keys:
+                local_doc = match_doc
+                match_type = "method_path"
+            else:
+                operation_id = remote_doc.get("doc_operationId")
+                match_doc = local_by_operation_id.get(operation_id)
+                if match_doc and match_doc["doc_key"] not in matched_local_doc_keys:
+                    local_doc = match_doc
+                    match_type = "operation_id"
+
+            if local_doc is None:
+                added_count += 1
+                change_item, detail_items = ApiScanService._build_change_records(
+                    task_key, api_project_key, api_branch_key, None, remote_doc, "added", "new_only"
+                )
+                changes.append(change_item)
+                details.extend(detail_items)
+                continue
+
+            matched_local_doc_keys.add(local_doc["doc_key"])
+            matched_count += 1
+            diff_result = ApiScanService._build_diff_result(local_doc, remote_doc)
+            if diff_result["has_change"]:
+                changed_count += 1
+                change_item, detail_items = ApiScanService._build_change_records(
+                    task_key, api_project_key, api_branch_key, local_doc, remote_doc, "modified", match_type, diff_result
+                )
+                changes.append(change_item)
+                details.extend(detail_items)
+
+        for local_doc in local_docs:
+            if local_doc["doc_key"] in matched_local_doc_keys:
+                continue
+            removed_count += 1
+            change_item, detail_items = ApiScanService._build_change_records(
+                task_key, api_project_key, api_branch_key, local_doc, None, "removed", "old_only"
+            )
+            changes.append(change_item)
+            details.extend(detail_items)
+
+        return changes, details, {
+            "matched_count": matched_count,
+            "added_count": added_count,
+            "removed_count": removed_count,
+            "changed_count": changed_count
+        }
+
+    @staticmethod
+    def _build_change_records(task_key: str, api_project_key: str, api_branch_key: str,
+                              old_doc: Optional[dict], new_doc: Optional[dict],
+                              change_type: str, match_type: str,
+                              diff_result: Optional[dict] = None) -> Tuple[dict, List[dict]]:
+        change_key = str(uuid.uuid4())
+        label_method = (new_doc or old_doc).get("doc_method", "")
+        label_path = (new_doc or old_doc).get("doc_path", "")
+        label = f"{label_method} {label_path}".strip()
+
+        if diff_result is None:
+            diff_result = ApiScanService._build_default_change_details(old_doc, new_doc, change_type)
+
+        old_snapshot = json.dumps(old_doc, ensure_ascii=False, indent=2) if old_doc else "{}"
+        new_snapshot = json.dumps(new_doc, ensure_ascii=False, indent=2) if new_doc else "{}"
+
+        change_item = {
+            "change_key": change_key,
+            "task_key": task_key,
+            "api_project_key": api_project_key,
+            "api_branch_key": api_branch_key,
+            "doc_key": old_doc.get("doc_key") if old_doc else None,
+            "label": label,
+            "change_type": change_type,
+            "status": "pending",
+            "risk_level": diff_result["risk_level"],
+            "match_type": match_type,
+            "doc_name_old": old_doc.get("doc_name") if old_doc else None,
+            "doc_name_new": new_doc.get("doc_name") if new_doc else None,
+            "doc_path_old": old_doc.get("doc_path") if old_doc else None,
+            "doc_path_new": new_doc.get("doc_path") if new_doc else None,
+            "doc_method_old": old_doc.get("doc_method") if old_doc else None,
+            "doc_method_new": new_doc.get("doc_method") if new_doc else None,
+            "operation_id_old": old_doc.get("doc_operationId") if old_doc else None,
+            "operation_id_new": new_doc.get("doc_operationId") if new_doc else None,
+            "old_snapshot": old_snapshot,
+            "new_snapshot": new_snapshot,
+            "affected_case_count": 0,
+            "change_summary": diff_result["summary"]
+        }
+
+        detail_items = []
+        for idx, item in enumerate(diff_result["details"], start=1):
+            detail_items.append({
+                "task_key": task_key,
+                "change_key": change_key,
+                "section": item["section"],
+                "detail_type": item["detail_type"],
+                "label": item["label"],
+                "field_path": item.get("field_path"),
+                "old_value": item.get("old_value"),
+                "new_value": item.get("new_value"),
+                "reason": item["reason"],
+                "risk_level": item["risk_level"],
+                "sort_no": idx
+            })
+        return change_item, detail_items
+
+    @staticmethod
+    def _build_default_change_details(old_doc: Optional[dict], new_doc: Optional[dict], change_type: str) -> dict:
+        if change_type == "added":
+            reason = f"新增接口: {new_doc.get('doc_method')} {new_doc.get('doc_path')}"
+            return {
+                "risk_level": "medium",
+                "summary": reason,
+                "details": [{
+                    "section": "base",
+                    "detail_type": "interface_added",
+                    "label": "新增接口",
+                    "field_path": None,
+                    "old_value": None,
+                    "new_value": new_doc.get("doc_operationId"),
+                    "reason": reason,
+                    "risk_level": "medium"
+                }]
+            }
+        reason = f"删除接口: {old_doc.get('doc_method')} {old_doc.get('doc_path')}"
+        return {
+            "risk_level": "high",
+            "summary": reason,
+            "details": [{
+                "section": "base",
+                "detail_type": "interface_removed",
+                "label": "删除接口",
+                "field_path": None,
+                "old_value": old_doc.get("doc_operationId"),
+                "new_value": None,
+                "reason": reason,
+                "risk_level": "high"
+            }]
+        }
+
+    @staticmethod
+    def _build_diff_result(old_doc: dict, new_doc: dict) -> dict:
+        detail_list = []
+        max_risk = "low"
+
+        def add_detail(section: str, detail_type: str, label: str, reason: str,
+                       old_value: Any = None, new_value: Any = None,
+                       field_path: Optional[str] = None, risk_level: str = "low"):
+            nonlocal max_risk
+            detail_list.append({
+                "section": section,
+                "detail_type": detail_type,
+                "label": label,
+                "field_path": field_path,
+                "old_value": ApiScanService._dump_simple_value(old_value),
+                "new_value": ApiScanService._dump_simple_value(new_value),
+                "reason": reason,
+                "risk_level": risk_level
+            })
+            max_risk = ApiScanService._merge_risk(max_risk, risk_level)
+
+        base_fields = [
+            ("doc_name", "接口名称", "name_changed", "low"),
+            ("doc_desc", "接口描述", "desc_changed", "low"),
+            ("doc_operationId", "operationId", "operation_id_changed", "medium"),
+            ("doc_req_content_type", "请求类型", "request_content_type_changed", "medium"),
+            ("doc_res_content_type", "响应类型", "response_content_type_changed", "medium"),
+        ]
+        for field_name, label, detail_type, risk in base_fields:
+            if (old_doc.get(field_name) or "") != (new_doc.get(field_name) or ""):
+                add_detail(
+                    "base",
+                    detail_type,
+                    label,
+                    f"{label}发生变化: {old_doc.get(field_name, '')} -> {new_doc.get(field_name, '')}",
+                    old_doc.get(field_name),
+                    new_doc.get(field_name),
+                    field_name,
+                    risk
+                )
+
+        old_request_map = ApiScanService._flatten_params(old_doc.get("doc_req_params", []))
+        new_request_map = ApiScanService._flatten_params(new_doc.get("doc_req_params", []))
+        ApiScanService._compare_param_maps(old_request_map, new_request_map, "request", add_detail)
+
+        old_response_map = ApiScanService._flatten_params(old_doc.get("doc_res_params", []))
+        new_response_map = ApiScanService._flatten_params(new_doc.get("doc_res_params", []))
+        ApiScanService._compare_param_maps(old_response_map, new_response_map, "response", add_detail)
+
+        summary = "；".join(item["reason"] for item in detail_list[:5]) if detail_list else "无变化"
+        return {
+            "has_change": bool(detail_list),
+            "risk_level": max_risk,
+            "summary": summary,
+            "details": detail_list
+        }
+
+    @staticmethod
+    def _flatten_params(params: List[dict], parent_path: str = "") -> Dict[str, dict]:
+        result = {}
+        for item in params or []:
+            name = item.get("name", "")
+            node_type = item.get("type", "string")
+            current_path = name if not parent_path else f"{parent_path}.{name}"
+            if node_type == "array":
+                current_path = f"{current_path}[]"
+            result[current_path] = {
+                "type": node_type,
+                "desc": item.get("desc", ""),
+                "required": bool(item.get("required", False))
+            }
+            children = item.get("children", [])
+            if children:
+                result.update(ApiScanService._flatten_params(children, current_path))
+        return result
+
+    @staticmethod
+    def _compare_param_maps(old_map: Dict[str, dict], new_map: Dict[str, dict], section: str, add_detail):
+        old_keys = set(old_map.keys())
+        new_keys = set(new_map.keys())
+        added_keys = new_keys - old_keys
+        removed_keys = old_keys - new_keys
+        common_keys = old_keys & new_keys
+
+        for key in sorted(added_keys):
+            meta = new_map[key]
+            if section == "request":
+                risk = "medium" if meta.get("required") else "low"
+                label = "新增字段"
+                detail_type = "request_param_added"
+            else:
+                risk = "low"
+                label = "新增返回字段"
+                detail_type = "response_field_added"
+            add_detail(
+                section,
+                detail_type,
+                label,
+                f"{key} 新增",
+                None,
+                meta.get("type"),
+                key,
+                risk
+            )
+
+        for key in sorted(removed_keys):
+            meta = old_map[key]
+            if section == "request":
+                risk = "high"
+                label = "删除字段"
+                detail_type = "request_param_removed"
+            else:
+                risk = "high"
+                label = "删除返回字段"
+                detail_type = "response_field_removed"
+            add_detail(
+                section,
+                detail_type,
+                label,
+                f"{key} 删除",
+                meta.get("type"),
+                None,
+                key,
+                risk
+            )
+
+        for key in sorted(common_keys):
+            old_meta = old_map[key]
+            new_meta = new_map[key]
+            if old_meta.get("type") != new_meta.get("type"):
+                add_detail(
+                    section,
+                    "request_param_type_changed" if section == "request" else "response_field_type_changed",
+                    "字段类型变更" if section == "request" else "返回字段类型变更",
+                    f"{key}: {old_meta.get('type')} -> {new_meta.get('type')}",
+                    old_meta.get("type"),
+                    new_meta.get("type"),
+                    key,
+                    "high"
+                )
+            if section == "request" and old_meta.get("required") != new_meta.get("required"):
+                add_detail(
+                    section,
+                    "request_param_required_changed",
+                    "必填变更",
+                    f"{key} 必填状态发生变化",
+                    old_meta.get("required"),
+                    new_meta.get("required"),
+                    key,
+                    "high"
+                )
+            if (old_meta.get("desc") or "") != (new_meta.get("desc") or ""):
+                add_detail(
+                    section,
+                    "field_desc_changed",
+                    "字段说明变更" if section == "request" else "返回字段说明变更",
+                    f"{key} 描述发生变化",
+                    old_meta.get("desc"),
+                    new_meta.get("desc"),
+                    key,
+                    "low"
+                )
+
+    @staticmethod
+    async def _fill_case_impact_counts(api_project_key: str, api_branch_key: str, changes: List[dict]) -> int:
+        target_operation_ids = []
+        for change in changes:
+            if change["change_type"] not in ["modified", "removed"]:
+                continue
+            operation_id = change.get("operation_id_old") or change.get("operation_id_new")
+            if not operation_id:
+                continue
+            target_operation_ids.append(operation_id)
+
+        case_refs = await ApiScanDao.get_case_refs_by_operation_ids(
+            api_project_key, api_branch_key, list(set(target_operation_ids))
+        )
+        case_count_map = {}
+        unique_case_keys = set()
+        for item in case_refs:
+            operation_id = item["operation_id"]
+            case_count_map.setdefault(operation_id, set()).add(item["case_key"])
+            unique_case_keys.add(item["case_key"])
+
+        for change in changes:
+            operation_id = change.get("operation_id_old") or change.get("operation_id_new")
+            if not operation_id:
+                change["affected_case_count"] = 0
+                continue
+            affected_count = len(case_count_map.get(operation_id, set()))
+            change["affected_case_count"] = affected_count
+        return len(unique_case_keys)
+
+    @staticmethod
+    def _build_impact_reason(change_type: str, label: str) -> str:
+        if change_type == "removed":
+            return f"{label} 已删除"
+        if change_type == "modified":
+            return f"{label} 发生变更"
+        return f"{label} 需要关注"
+
+    @staticmethod
+    def _dump_simple_value(value: Any) -> Optional[str]:
+        if value is None:
+            return None
+        if isinstance(value, (dict, list, bool)):
+            return json.dumps(value, ensure_ascii=False)
+        return str(value)
+
+    @staticmethod
+    def _merge_risk(old_risk: str, new_risk: str) -> str:
+        if ApiScanService.RISK_ORDER.get(new_risk, 1) > ApiScanService.RISK_ORDER.get(old_risk, 1):
+            return new_risk
+        return old_risk
