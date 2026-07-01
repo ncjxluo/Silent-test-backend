@@ -19,6 +19,11 @@ from app.models.str_test_case import StrTestCase
 from app.models.str_ui_account import StrUiAccount
 from app.models.str_ui_case import StrUiCase
 from app.models.str_ui_env import StrUiEnv
+from app.models.str_case_template import StrCaseTemplate
+from app.models.str_case_template_version import StrCaseTemplateVersion
+from app.models.str_case_template_slot import StrCaseTemplateSlot
+from app.models.str_case_template_case_ref import StrCaseTemplateCaseRef
+from app.models.str_todo_notice import StrTodoNotice
 
 async def init_db():
     """

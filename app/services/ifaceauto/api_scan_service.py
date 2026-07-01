@@ -18,6 +18,8 @@ from app.dao.ifaceauto.api_scan_dao import ApiScanDao
 class ApiScanService:
     RISK_ORDER = {"low": 1, "medium": 2, "high": 3}
     HTTP_METHODS = {"get", "post", "put", "delete", "patch", "head", "options"}
+    BUILTIN_AUTH_PATH = "/api/test/system/users/getauth"
+    BUILTIN_AUTH_TAG = "公共模块"
 
     @staticmethod
     async def start_api_scan_task(task_name: str, api_project_key: str, api_branch_key: str,
@@ -45,6 +47,7 @@ class ApiScanService:
             await ApiScanService._write_task_log(task_key, "开始拉取远端接口文档")
 
             openapi_data = await ApiScanService._pull_remote_openapi(scan_url)
+            ApiScanService._inject_builtin_openapi_paths(openapi_data)
             await ApiScanDao.update_scan_task_status(task_key, status='running', progress=10)
             await ApiScanService._write_task_log(
                 task_key, f"拉取成功，检测到 OpenAPI 版本 {openapi_data.get('openapi', 'unknown')}"
@@ -118,7 +121,11 @@ class ApiScanService:
 
     @staticmethod
     async def get_api_scan_changes(task_key: str):
-        return await ApiScanDao.get_scan_changes(task_key)
+        changes = await ApiScanDao.get_scan_changes(task_key)
+        doc_group_map = await ApiScanDao.get_doc_group_map([
+            item.doc_key for item in changes if getattr(item, "doc_key", None)
+        ])
+        return [ApiScanService._serialize_scan_change(item, doc_group_map) for item in changes]
 
     @staticmethod
     async def get_api_scan_change_detail(change_key: str):
@@ -173,6 +180,14 @@ class ApiScanService:
         }
 
     @staticmethod
+    def _serialize_scan_change(change, doc_group_map: Optional[Dict[str, Dict[str, Optional[str]]]] = None) -> dict:
+        data = change.model_dump()
+        group_key, group_name = ApiScanService._resolve_change_group(data, doc_group_map or {})
+        data["group_key"] = group_key
+        data["group_name"] = group_name
+        return data
+
+    @staticmethod
     async def update_api_scan_change_status(change_key: str, status: str):
         return await ApiScanDao.update_scan_change_status(change_key, status)
 
@@ -189,6 +204,73 @@ class ApiScanService:
     @staticmethod
     async def _write_task_log(task_key: str, content: str, log_level: str = 'info'):
         await ApiScanDao.add_scan_log(task_key, content, log_level)
+
+    @staticmethod
+    def _inject_builtin_openapi_paths(openapi_data: dict):
+        if not isinstance(openapi_data, dict):
+            return
+
+        paths = openapi_data.setdefault("paths", {})
+        if not isinstance(paths, dict):
+            openapi_data["paths"] = {}
+            paths = openapi_data["paths"]
+
+        path_item = paths.get(ApiScanService.BUILTIN_AUTH_PATH)
+        if not isinstance(path_item, dict):
+            path_item = {}
+            paths[ApiScanService.BUILTIN_AUTH_PATH] = path_item
+
+        path_item["get"] = {
+            "tags": [ApiScanService.BUILTIN_AUTH_TAG],
+            "summary": "获取数据权限",
+            "operationId": "getauth",
+            "parameters": [
+                {
+                    "name": "offset",
+                    "in": "query",
+                    "required": False,
+                    "schema": {"type": "integer", "default": 0}
+                },
+                {
+                    "name": "limit",
+                    "in": "query",
+                    "required": False,
+                    "schema": {"type": "integer", "default": 10}
+                },
+                {
+                    "name": "sk",
+                    "in": "query",
+                    "required": False,
+                    "schema": {"type": "string", "default": "000111222333222111000"}
+                },
+                {
+                    "name": "username",
+                    "in": "query",
+                    "required": False,
+                    "schema": {"type": "string", "default": "${username}"}
+                }
+            ],
+            "responses": {
+                "200": {
+                    "description": "成功",
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "status": {"type": "integer"},
+                                    "message": {"type": "string"},
+                                    "data": {
+                                        "type": "array",
+                                        "items": {"type": "object"}
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
 
     @staticmethod
     def _parse_openapi_to_docs(openapi_data: dict) -> List[dict]:
@@ -254,10 +336,13 @@ class ApiScanService:
             "doc_key": None,
             "project_key": None,
             "branch_key": None,
+            "folder_key": None,
+            "folder_name": None,
             "doc_name": doc_name,
             "doc_path": ApiScanService._normalize_path(path),
             "doc_method": method.upper(),
             "doc_operationId": operation_id,
+            "doc_tags": operation.get("tags", []) or [],
             "doc_req_content_type": req_content_type,
             "doc_req_params": req_params,
             "doc_req_required": req_required,
@@ -276,11 +361,14 @@ class ApiScanService:
         return {
             "doc_key": item.get("doc_key"),
             "project_key": item.get("project_key"),
+            "folder_key": item.get("folder_key"),
+            "folder_name": item.get("folder_name"),
             "branch_key": item.get("branch_key"),
             "doc_name": item.get("doc_name") or "",
             "doc_path": ApiScanService._normalize_path(path),
             "doc_method": method,
             "doc_operationId": item.get("doc_operationId") or "",
+            "doc_tags": [],
             "doc_req_content_type": item.get("doc_req_content_type") or "",
             "doc_req_params": ApiScanService._safe_json_loads(item.get("doc_req_params"), []),
             "doc_req_required": ApiScanService._safe_json_loads(item.get("doc_req_required"), []),
@@ -302,6 +390,58 @@ class ApiScanService:
             return json.loads(value)
         except Exception:
             return default
+
+    @staticmethod
+    def _resolve_change_group(change: Dict[str, Any],
+                              doc_group_map: Dict[str, Dict[str, Optional[str]]]) -> Tuple[Optional[str], str]:
+        snapshots: List[dict] = []
+        old_snapshot = ApiScanService._safe_json_loads(change.get("old_snapshot"), None)
+        new_snapshot = ApiScanService._safe_json_loads(change.get("new_snapshot"), None)
+        if isinstance(old_snapshot, dict):
+            snapshots.append(old_snapshot)
+        if isinstance(new_snapshot, dict):
+            snapshots.append(new_snapshot)
+
+        for snapshot in snapshots:
+            doc_tags = snapshot.get("doc_tags")
+            if isinstance(doc_tags, list) and doc_tags:
+                first_tag = str(doc_tags[0]).strip()
+                if first_tag:
+                    return None, first_tag
+            if isinstance(doc_tags, str) and doc_tags.strip():
+                return None, doc_tags.strip()
+
+        for snapshot in snapshots:
+            folder_name = (snapshot.get("folder_name") or "").strip()
+            if folder_name:
+                return snapshot.get("folder_key"), folder_name
+
+        doc_key = change.get("doc_key")
+        if doc_key and doc_key in doc_group_map:
+            folder_name = (doc_group_map[doc_key].get("folder_name") or "").strip()
+            if folder_name:
+                return doc_group_map[doc_key].get("folder_key"), folder_name
+
+        for snapshot in snapshots:
+            path_group = ApiScanService._build_path_group(snapshot.get("doc_path") or "")
+            if path_group:
+                return None, path_group
+
+        return None, "未分类"
+
+    @staticmethod
+    def _build_path_group(path: str) -> Optional[str]:
+        normalized_path = ApiScanService._normalize_path(path)
+        segments = [segment for segment in normalized_path.split("/") if segment]
+        if not segments:
+            return None
+
+        ignored_prefixes = {"api", "v1", "v2", "v3", "openapi"}
+        for segment in segments:
+            if segment.lower() in ignored_prefixes:
+                continue
+            return segment
+        return segments[0]
 
     @staticmethod
     def _build_match_key(method: str, path: str) -> str:

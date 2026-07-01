@@ -25,5 +25,6 @@ class StrTestingTaskDetails(SQLModel, table=True):
     board_key: str = Field(max_length=100, default=None, description="处于看板模板的key")
     column_key: str = Field(max_length=100, default=None, description="出于看板模板列的key")
     is_complete: str = Field(max_length=50, default=None, description="是否完成")
+    acceptance_status: Optional[str] = Field(max_length=20, default=None, description="验收状态，通过/空")
     created_at: datetime = Field(default_factory=lambda: datetime.now())
     updated_at: Optional[datetime] = Field(default_factory=lambda: datetime.now())

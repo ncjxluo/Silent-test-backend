@@ -130,6 +130,11 @@ class ComponentsItem(BaseModel):
     component_order: int
     component_desc: str
 
+class CaseTemplateMetaRequest(BaseModel):
+    template_key: str
+    template_version: int
+    template_version_key: str
+
 class ApiTestCaseRequest(BaseModel):
 
     case_key:str
@@ -139,6 +144,7 @@ class ApiTestCaseRequest(BaseModel):
     case_name: str
     case_content: str
     case_struct_data: List
+    template_meta: Optional[CaseTemplateMetaRequest] = None
     api_project_key: Optional[str]
     api_branch_key: Optional[str]
 

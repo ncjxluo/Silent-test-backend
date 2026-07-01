@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends
 from app.core.dependencies import get_current_user
 from app.schemas.base import ApiResponse
 from typing import List
-from app.schemas.test_resource.task_center_schema import AddKanbanRequest,KanbansResponse,EditKanbanRequest,DelKanbanRequest,DelKanbanColumnRequest,AddTaskRequest,TasksResponse,ColumnsTasksResponse,EditKanbanTasksRequest,EditTaskRequest,DelTaskRequest,DelTaskDetailsRequest
+from app.schemas.test_resource.task_center_schema import AddKanbanRequest,KanbansResponse,EditKanbanRequest,DelKanbanRequest,DelKanbanColumnRequest,AddTaskRequest,TasksResponse,ColumnsTasksResponse,EditKanbanTasksRequest,EditTaskRequest,DelTaskRequest,DelTaskDetailsRequest,StoryDetailResponse,UpdateAcceptanceStatusRequest,TaskColumnLogsResponse
 from app.services.test_resource.task_center_services import TaskCenterService
 
 router = APIRouter()
@@ -83,4 +83,22 @@ async def edit_kanban_tasks(obj:EditKanbanTasksRequest, current_user_key: str = 
     if obj.assignee_key != current_user_key:
         return ApiResponse(data={"msg": "暂时不支持移动他人的任务"}) # type: ignore
     res = await TaskCenterService.edit_kanban_tasks(obj.task_key, obj.task_details_key, obj.column_key, obj.column_status)
+    return ApiResponse(data=res) # type: ignore
+
+
+@router.post("/update_acceptance_status",response_model=ApiResponse)
+async def update_acceptance_status(obj:UpdateAcceptanceStatusRequest, current_user_key: str = Depends(get_current_user)):
+    res = await TaskCenterService.update_acceptance_status(obj.task_key, obj.task_details_key, obj.acceptance_status)
+    return ApiResponse(data=res) # type: ignore
+
+
+@router.get("/get_story_detail",response_model=ApiResponse[StoryDetailResponse])
+async def get_story_detail(story_id:str, fields:str=None, current_user_key: str = Depends(get_current_user)):
+    res = await TaskCenterService.get_story_detail(story_id, current_user_key, fields)
+    return ApiResponse(data=res) # type: ignore
+
+
+@router.get("/get_task_column_logs",response_model=ApiResponse[TaskColumnLogsResponse])
+async def get_task_column_logs(task_details_key:str, current_user_key: str = Depends(get_current_user)):
+    res = await TaskCenterService.get_task_column_logs(task_details_key)
     return ApiResponse(data=res) # type: ignore

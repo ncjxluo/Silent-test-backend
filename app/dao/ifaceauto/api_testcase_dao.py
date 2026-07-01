@@ -9,7 +9,7 @@ import uuid
 from sqlalchemy.sql.functions import count
 from app.core.db import async_session
 from sqlmodel import select,delete,update,and_,desc,func,or_,literal
-from typing import List
+from typing import List, Optional, Dict, Any
 from app.models.str_api_case_project import StrApiCaseProject
 from app.models.str_api_case_branch import StrApiCaseBranch
 from app.models.str_api_case_folder import StrApiCaseFolder
@@ -17,10 +17,22 @@ from app.models.str_api_test_case import StrApiTestCase
 from app.models.str_api_component import StrApiComponent
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.str_api_case_ref import StrApiCaseRef
+from app.dao.ifaceauto.api_case_template_dao import ApiCaseTemplateDao
 from app.utils.my_util import is_empty
 from app.utils.extract_smeter_element import ExtractSmeterElement
 
 class ApiTestCaserDao:
+
+    @staticmethod
+    async def delete_case_ref(session: AsyncSession, case_project_key:str, case_branch_key:str, case_key: str):
+        del_sql = delete(StrApiCaseRef).where(
+            and_(
+                StrApiCaseRef.case_project_key == case_project_key,
+                StrApiCaseRef.case_branch_key == case_branch_key,
+                StrApiCaseRef.case_key == case_key
+            )
+        )
+        await session.execute(del_sql)
 
     @staticmethod
     async def add_api_case_project(case_project_key:str, case_project_name: str, case_project_desc: str, user_key: str) -> dict:
@@ -111,7 +123,8 @@ class ApiTestCaserDao:
             return {"msg": "新增失败"}
 
     @staticmethod
-    async def add_api_copy_branch(case_project_key: str, case_branch_key: str, case_branch_name: str, source_key: str, api_project_key: str, api_branch_key: str) -> dict:
+    async def add_api_copy_branch(case_project_key: str, case_branch_key: str, case_branch_name: str, source_key: str,
+                                  api_project_key: str, api_branch_key: str, current_user_key: str) -> dict:
         try:
             async with async_session() as session:
                 api_case_branch = StrApiCaseBranch(
@@ -171,6 +184,9 @@ class ApiTestCaserDao:
                             case_name = old_api_case.case_name,
                             case_content=old_api_case.case_content,
                             case_struct_data=old_api_case.case_struct_data,
+                            template_key=old_api_case.template_key,
+                            template_version=old_api_case.template_version,
+                            template_version_key=old_api_case.template_version_key,
                             is_delete=old_api_case.is_delete
                         )
                         new_api_case.append(new_api_doc)
@@ -179,6 +195,18 @@ class ApiTestCaserDao:
                         await ApiTestCaserDao.rebuild_case_ref(session, case_project_key, case_branch_key,
                                                                case_key, old_api_case.case_name, api_case_ref,
                                                                api_project_key,api_branch_key)
+                        await ApiCaseTemplateDao.rebuild_case_template_ref(
+                            session=session,
+                            case_project_key=case_project_key,
+                            case_branch_key=case_branch_key,
+                            case_folder_key=new_folder_key,
+                            case_key=case_key,
+                            case_name=old_api_case.case_name,
+                            owner_user_key=current_user_key,
+                            template_key=old_api_case.template_key,
+                            template_version=old_api_case.template_version,
+                            template_version_key=old_api_case.template_version_key,
+                        )
                     session.add_all(new_api_case)
                 await session.commit()
             return {"msg": "复制分支成功"}
@@ -234,8 +262,9 @@ class ApiTestCaserDao:
 
 
     @staticmethod
-    async def copy_api_case_folder(case_project_key: str, case_branch_key: str, source_case_folder_key: str, new_case_folder_key: str,
-                                  case_folder_name: str, case_folder_order: int) -> dict:
+    async def copy_api_case_folder(case_project_key: str, case_branch_key: str, source_case_folder_key: str,
+                                  new_case_folder_key: str, case_folder_name: str, case_folder_order: int,
+                                  current_user_key: str) -> dict:
         try:
             async with async_session() as session:
                 api_case_folder = StrApiCaseFolder(
@@ -267,9 +296,24 @@ class ApiTestCaserDao:
                             case_name=source_api_case.case_name,
                             case_content=source_api_case.case_content,
                             case_struct_data=source_api_case.case_struct_data,
+                            template_key=source_api_case.template_key,
+                            template_version=source_api_case.template_version,
+                            template_version_key=source_api_case.template_version_key,
                             is_delete=source_api_case.is_delete
                         )
                         new_api_case.append(new_api_doc)
+                        await ApiCaseTemplateDao.rebuild_case_template_ref(
+                            session=session,
+                            case_project_key=case_project_key,
+                            case_branch_key=case_branch_key,
+                            case_folder_key=new_case_folder_key,
+                            case_key=case_key,
+                            case_name=source_api_case.case_name,
+                            owner_user_key=current_user_key,
+                            template_key=source_api_case.template_key,
+                            template_version=source_api_case.template_version,
+                            template_version_key=source_api_case.template_version_key,
+                        )
                 session.add_all(new_api_case)
                 await session.commit()
             return {"msg": "复制目录成功"}
@@ -434,9 +478,14 @@ class ApiTestCaserDao:
 
     @staticmethod
     async def manage_api_testcase(case_project_key:str, case_branch_key:str, case_folder_key:str, case_key:str,
-                                  case_name:str, case_content:str, case_struct_data:str, case_ref_data: list, api_project_key:str, api_branch_key:str):
+                                  case_name:str, case_content:str, case_struct_data:str, case_ref_data: list,
+                                  api_project_key:str, api_branch_key:str, current_user_key: str,
+                                  template_meta: Optional[Dict[str, Any]]):
         try:
             async with async_session() as session:
+                template_key = template_meta.get("template_key") if template_meta else None
+                template_version = template_meta.get("template_version") if template_meta else None
+                template_version_key = template_meta.get("template_version_key") if template_meta else None
                 api_testcase = StrApiTestCase(
                     case_key=case_key,
                     case_project_key=case_project_key,
@@ -444,11 +493,26 @@ class ApiTestCaserDao:
                     case_branch_key=case_branch_key,
                     case_name=case_name,
                     case_content=case_content,
-                    case_struct_data=case_struct_data
+                    case_struct_data=case_struct_data,
+                    template_key=template_key,
+                    template_version=template_version,
+                    template_version_key=template_version_key,
                 )
                 await session.merge(api_testcase)
                 await ApiTestCaserDao.rebuild_case_ref(session, case_project_key, case_branch_key,
                                                     case_key, case_name, case_ref_data, api_project_key, api_branch_key)
+                await ApiCaseTemplateDao.rebuild_case_template_ref(
+                    session=session,
+                    case_project_key=case_project_key,
+                    case_branch_key=case_branch_key,
+                    case_folder_key=case_folder_key,
+                    case_key=case_key,
+                    case_name=case_name,
+                    owner_user_key=current_user_key,
+                    template_key=template_key,
+                    template_version=template_version,
+                    template_version_key=template_version_key,
+                )
                 await session.commit()
             return {"msg": "编辑成功"}
         except Exception as e:
@@ -458,15 +522,7 @@ class ApiTestCaserDao:
     @staticmethod
     async def rebuild_case_ref(session: AsyncSession, case_project_key:str, case_branch_key:str,
                                case_key: str, case_name:str, case_ref_data: list, api_project_key:str, api_branch_key:str):
-        # query =
-        del_sql = delete(StrApiCaseRef).where(
-            and_(
-                StrApiCaseRef.case_project_key == case_project_key,
-                StrApiCaseRef.case_branch_key == case_branch_key,
-                StrApiCaseRef.case_key == case_key
-            )
-        )
-        await session.execute(del_sql)
+        await ApiTestCaserDao.delete_case_ref(session, case_project_key, case_branch_key, case_key)
         ref_list = []
         for item in case_ref_data:
             api_case_ref = StrApiCaseRef(
@@ -499,9 +555,15 @@ class ApiTestCaserDao:
                     is_delete = 1
                 )
                 await session.execute(u_sql)
+                await ApiTestCaserDao.delete_case_ref(session, project_key, branch_key, case_key)
+                await ApiCaseTemplateDao.delete_case_template_ref(
+                    session=session,
+                    case_project_key=project_key,
+                    case_branch_key=branch_key,
+                    case_key=case_key,
+                )
                 await session.commit()
             return {"msg": "删除成功"}
         except Exception as e:
             print(e)
             return {"msg": "删除失败"}
-

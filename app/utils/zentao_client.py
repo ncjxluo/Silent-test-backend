@@ -144,3 +144,27 @@ class ZentaoClient:
         except Exception as e:
             print(e)
             return {"msg": "创建bug失败"}
+
+    async def get_story_detail(self, token, story_id):
+        """获取需求详情"""
+        api = ZentaoApiEnum.GET_STORY_DETAIL.value
+        url = f'{self.base_url}{api[1].format(story_id=story_id)}'
+        headers = {"Token": token}
+        async with httpx.AsyncClient() as client:
+            response = await client.get(
+                url=url,
+                headers=headers
+            )
+        return json.loads(response.text)
+
+    async def get_static_file(self, token, file_id, ext):
+        """获取静态文件（图片）二进制流"""
+        api = ZentaoApiEnum.GET_STATIC_FILE.value
+        url = f'{self.base_url}{api[1].format(file_id=file_id, ext=ext)}'
+        headers = {"Token": token}
+        async with httpx.AsyncClient() as client:
+            response = await client.get(
+                url=url,
+                headers=headers
+            )
+        return response.content

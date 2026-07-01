@@ -44,7 +44,12 @@ async def login(login_data: LoginRequest, response: Response):
         max_age=cookie_lifecycle
     )
     return ApiResponse[LoginResponse].success(
-        data=LoginResponse(username=user.username, user_url=user.avatar, access_token=access_token),
+        data=LoginResponse(
+            username=user.username,
+            user_url=user.avatar,
+            access_token=access_token,
+            user_preference=user.user_preference or {"kanban_default_all": "0"}
+        ),
         message="登录成功"
     ) # type: ignore
 

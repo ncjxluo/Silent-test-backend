@@ -57,7 +57,10 @@ async def del_api_case_project(obj:DelApiCaseProjectRequest, current_user_key: s
 
 @router.post("/add_api_case_branch",response_model=ApiResponse)
 async def add_api_case_branch(obj:AddApiCaseBranchRequest, current_user_key: str = Depends(get_current_user)):
-    res = await ApiTestCaseService.add_api_case_branch(obj.case_project_key, obj.case_branch_name, obj.case_branch_source, obj.api_project_key, obj.api_branch_key)
+    res = await ApiTestCaseService.add_api_case_branch(
+        obj.case_project_key, obj.case_branch_name, obj.case_branch_source,
+        obj.api_project_key, obj.api_branch_key, current_user_key
+    )
     return ApiResponse(data=res) # type: ignore
 
 @router.post("/edit_api_case_branch",response_model=ApiResponse)
@@ -84,7 +87,10 @@ async def add_api_case_folder(obj:AddApiCaseFolderRequest, current_user_key: str
 
 @router.post("/copy_api_case_folder",response_model=ApiResponse)
 async def copy_api_case_folder(obj:CopyApiCaseFolderRequest, current_user_key: str = Depends(get_current_user)):
-    res = await ApiTestCaseService.copy_api_case_folder(obj.case_project_key, obj.case_branch_key, obj.case_folder_key, obj.case_folder_name, obj.case_folder_order)
+    res = await ApiTestCaseService.copy_api_case_folder(
+        obj.case_project_key, obj.case_branch_key, obj.case_folder_key,
+        obj.case_folder_name, obj.case_folder_order, current_user_key
+    )
     return ApiResponse(data=res) # type: ignore
 
 
@@ -114,7 +120,8 @@ async def get_api_components(current_user_key: str = Depends(get_current_user)):
 async def manage_api_testcase(obj:ApiTestCaseRequest, current_user_key: str = Depends(get_current_user)):
     res = await ApiTestCaseService.manage_api_testcase(obj.case_project_key, obj.case_branch_key, obj.case_folder_key,
                                                        obj.case_key, obj.case_name, obj.case_content, obj.case_struct_data,
-                                                       obj.api_project_key, obj.api_branch_key)
+                                                       obj.api_project_key, obj.api_branch_key, current_user_key,
+                                                       obj.template_meta.model_dump() if obj.template_meta else None)
     return ApiResponse(data=res) # type: ignore
 
 

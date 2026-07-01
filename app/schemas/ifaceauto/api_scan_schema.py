@@ -52,6 +52,10 @@ class ApiScanLogResponse(BaseModel):
 class ApiScanChangeResponse(BaseResponseModel):
     change_key: str
     label: str
+    doc_name_old: Optional[str] = None
+    doc_name_new: Optional[str] = None
+    group_name: Optional[str] = None
+    group_key: Optional[str] = None
     change_type: str
     status: str
     risk_level: str

@@ -8,6 +8,7 @@ import uuid
 from sqlmodel import Field,SQLModel
 from typing import Optional
 from sqlalchemy import SMALLINT
+from sqlalchemy import JSON
 from datetime import datetime
 
 
@@ -25,6 +26,7 @@ class StrSysUser(SQLModel, table=True):
     phone: Optional[str] = Field(max_length=64,default=None,description="用户的电话")
     status: Optional[int] = Field(sa_type=SMALLINT,default=1,description="用户的启用状态,1=启用 0=禁用")
     dept_key: Optional[str] = Field(max_length=100,default=None,description="用户所属的部门")
+    user_preference: Optional[dict] = Field(default=None, sa_type=JSON, description="用户偏好JSON，如 {\"kanban_default_all\": \"0\"}")
     heartbeat_time: Optional[datetime] = Field(default=None,index=True,description="用户最后心跳的时间")
     created_at: datetime = Field(default_factory=lambda: datetime.now())
     updated_at: Optional[datetime] = Field(default_factory=lambda: datetime.now())

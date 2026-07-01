@@ -58,3 +58,14 @@ class ZentaoUserDao:
             result = await session.execute(query)
             zentao_users = result.mappings().all()
         return zentao_users
+
+    @staticmethod
+    async def get_zentao_any_user():
+        """取任意一个禅道账号（用于图片代理等不依赖具体用户的场景）"""
+        async with (async_session() as session):
+            query = select(
+                StrZentaoUser.zentao_username, StrZentaoUser.zentao_password
+            ).limit(1)
+            result = await session.execute(query)
+            zentao_users = result.mappings().all()
+        return zentao_users

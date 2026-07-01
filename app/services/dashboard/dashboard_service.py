@@ -42,6 +42,17 @@ class DashboardService:
         return data
 
     @staticmethod
+    async def get_todo_notices(user_key: str, current_page: int, current_count: int) -> dict:
+        notice_list = await DashboardDao.get_todo_notices(user_key, current_page, current_count)
+        total_count = await DashboardDao.get_todo_notice_count(user_key)
+        return {"total_count": total_count[0], "notice_list": notice_list}
+
+    @staticmethod
+    async def complete_todo_notice(user_key: str, notice_key: str) -> dict:
+        data = await DashboardDao.complete_todo_notice(user_key, notice_key)
+        return data
+
+    @staticmethod
     async def get_iface_automation_statistics() -> dict:
         now = datetime.now()
         if (

@@ -33,3 +33,9 @@ class ZentaoApiEnum(Enum):
 
     # 提交bug
     CREATE_BUG = ("POST", "/zentao/api.php/v1/products/20/bugs")
+
+    # 获取需求详情
+    GET_STORY_DETAIL = ("GET", "/zentao/api.php/v1/stories/{story_id}")
+
+    # 获取静态文件（图片）
+    GET_STATIC_FILE = ("GET", "/zentao/file-read-{file_id}.{ext}")

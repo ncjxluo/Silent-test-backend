@@ -18,6 +18,14 @@ import yaml
 import re
 
 class ApiManagerService:
+    @staticmethod
+    def normalize_content_type(content_type: Optional[str], default: str = "json") -> str:
+        normalized = (content_type or "").strip()
+        if not normalized or normalized == "*/*":
+            return default
+        if normalized in HttpContentTypeEnum.__members__:
+            return normalized
+        return default
 
     @staticmethod
     async def add_api_project(project_name: str, project_desc: str, user_key:str):
@@ -155,6 +163,8 @@ class ApiManagerService:
                          apiParams: List, apiParamsFdata:List, apiParamsJson: List,
                          debug_json_params: str, req_content_type: str, res_content_type: str,
                          apiResResult:List, version:str, author:str):
+        req_content_type = ApiManagerService.normalize_content_type(req_content_type)
+        res_content_type = ApiManagerService.normalize_content_type(res_content_type)
 
         if doc_method == "GET":
             params = apiParams
@@ -196,6 +206,8 @@ class ApiManagerService:
         :param author:
         :return:
         """
+        req_content_type = ApiManagerService.normalize_content_type(req_content_type)
+        res_content_type = ApiManagerService.normalize_content_type(res_content_type)
         parameters = []
         doc_method = doc_method.lower()
         if doc_method == 'get':
@@ -310,6 +322,5 @@ class ApiManagerService:
     async def del_api(doc_key: str):
         data = await ApiManagerDao.del_api(doc_key)
         return data
-
 
 

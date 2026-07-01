@@ -49,7 +49,7 @@ class ApiTestCaseService:
 
     @staticmethod
     async def add_api_case_branch(case_project_key:str, case_branch_name: str, branch_source: str,
-                                  api_project_key: str, api_branch_key: str):
+                                  api_project_key: str, api_branch_key: str, current_user_key: str):
         b_count = await ApiTestCaserDao.get_api_case_branch_count(case_project_key)
         is_default = 0
         if b_count[0] == 0:
@@ -58,7 +58,10 @@ class ApiTestCaseService:
         if is_empty(branch_source):
             data = await ApiTestCaserDao.add_api_case_branch(case_project_key, branch_key, case_branch_name, is_default, api_project_key, api_branch_key)
         else:
-            data = await ApiTestCaserDao.add_api_copy_branch(case_project_key, branch_key, case_branch_name, branch_source, api_project_key, api_branch_key)
+            data = await ApiTestCaserDao.add_api_copy_branch(
+                case_project_key, branch_key, case_branch_name, branch_source,
+                api_project_key, api_branch_key, current_user_key
+            )
         return data
 
     @staticmethod
@@ -111,11 +114,13 @@ class ApiTestCaseService:
         return data
 
     @staticmethod
-    async def copy_api_case_folder(case_project_key: str, case_branch_key: str, case_folder_key: str, case_folder_name: str, case_folder_order: int):
+    async def copy_api_case_folder(case_project_key: str, case_branch_key: str, case_folder_key: str,
+                                   case_folder_name: str, case_folder_order: int, current_user_key: str):
         # cases_data = await ApiTestCaserDao.get_api_testcase_for_folder(case_project_key, case_branch_key, case_folder_key)
         case_folder_key_new = str(uuid.uuid4())
         data = await ApiTestCaserDao.copy_api_case_folder(case_project_key, case_branch_key, case_folder_key,
-                                                          case_folder_key_new, case_folder_name, case_folder_order)
+                                                          case_folder_key_new, case_folder_name, case_folder_order,
+                                                          current_user_key)
         return data
 
     @staticmethod
@@ -153,12 +158,14 @@ class ApiTestCaseService:
 
     @staticmethod
     async def manage_api_testcase(case_project_key:str, case_branch_key:str, case_folder_key:str, case_key:str, case_name:str,
-                                  case_content:str, case_struct_data:List, api_project_key:str, api_branch_key:str):
+                                  case_content:str, case_struct_data:List, api_project_key:str, api_branch_key:str,
+                                  current_user_key: str, template_meta: Optional[Dict[str, Any]]):
         ese = ExtractSmeterElement()
         api_case_ref = ese.parse_http_sampler_refs(case_struct_data)
         print(f"映射{api_case_ref}")
         data = await ApiTestCaserDao.manage_api_testcase(case_project_key, case_branch_key, case_folder_key, case_key, case_name,
-                     case_content, json.dumps(case_struct_data, ensure_ascii=False), api_case_ref, api_project_key, api_branch_key)
+                     case_content, json.dumps(case_struct_data, ensure_ascii=False), api_case_ref, api_project_key,
+                     api_branch_key, current_user_key, template_meta)
         return data
         # return {}
 

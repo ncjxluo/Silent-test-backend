@@ -8,9 +8,13 @@ from app.dao.test_resource.task_center_dao import TaskCenterDao
 import uuid
 from typing import List
 from itertools import groupby
+from datetime import datetime
+import re
 
+from app.dao.systems.zentaousers_dao import ZentaoUserDao
 from app.utils.my_util import is_empty
 from app.utils.send_message import send_mes
+from app.utils.zentao_client import ZentaoClient
 
 class TaskCenterService:
 
@@ -137,6 +141,7 @@ class TaskCenterService:
                 dic1["column_name"] = item.get("column_name")
                 dic1["sort_order"] = item.get("sort_order")
                 dic1["column_status"] = item.get("column_status")
+                dic1["time_ratio"] = item.get("time_ratio")
                 c_lis.append(item)
             dic1["tasks"] = c_lis
             result_list.append(dic1)
@@ -162,3 +167,103 @@ class TaskCenterService:
             return {"msg": "编辑成功"}
         else:
             return {"msg": "存在失败情况"}
+
+    @staticmethod
+    async def update_acceptance_status(task_key: str, task_details_key: str, acceptance_status: str) -> dict:
+        data = await TaskCenterDao.update_acceptance_status(task_key, task_details_key, acceptance_status)
+        if data == "success":
+            return {"msg": "更新成功"}
+        else:
+            return {"msg": "更新失败"}
+
+    @staticmethod
+    async def get_story_detail(story_id: str, current_user_key: str, fields: str = None) -> dict:
+        """获取需求详情：调禅道拿 story，提取 realname 并替换 spec 内图片路径
+        fields: 可选 "realname"，仅返回 realname 不返回 spec（用于 hover 预览场景）
+        """
+        zentao_user = await ZentaoUserDao.get_zentao_one_user(current_user_key)
+        if not zentao_user:
+            return {"msg": "未绑定禅道账号，请先在系统设置-禅道用户中绑定"}
+
+        client = ZentaoClient(zentao_user[0]["zentao_username"], zentao_user[0]["zentao_password"])
+        token = await client.get_token()
+        if not token:
+            return {"msg": "禅道认证失败"}
+
+        story_data = await client.get_story_detail(token, story_id)
+        if not story_data or "id" not in story_data:
+            return {"msg": "需求不存在或无权限访问"}
+
+        # 优先 assignedTo，为 null 回退 openedBy
+        assigned_to = story_data.get("assignedTo")
+        realname = assigned_to.get("realname") if assigned_to else None
+        if not realname:
+            opened_by = story_data.get("openedBy")
+            realname = opened_by.get("realname", "") if opened_by else ""
+
+        # fields=realname 时只返回 realname，跳过 spec 解析
+        if fields == "realname":
+            return {"realname": realname}
+
+        # 替换 spec 内图片 src：http://192.168.1.212/zentao/file-read-115686.png -> /api/v1/zentao/static/115686?ext=png
+        spec = story_data.get("spec", "") or ""
+        spec = re.sub(
+            r'https?://[^/]+/zentao/file-read-(\d+)\.(\w+)',
+            lambda m: f"/api/v1/zentao/static/{m.group(1)}?ext={m.group(2)}",
+            spec
+        )
+
+        return {"realname": realname, "spec": spec}
+
+    @staticmethod
+    async def get_static_file(file_id: str, ext: str):
+        """获取禅道静态文件（图片）二进制流：图片接口不鉴权，用任意一个禅道账号取 token"""
+        zentao_user = await ZentaoUserDao.get_zentao_any_user()
+        if not zentao_user:
+            return None
+        client = ZentaoClient(zentao_user[0]["zentao_username"], zentao_user[0]["zentao_password"])
+        token = await client.get_token()
+        if not token:
+            return None
+        return await client.get_static_file(token, file_id, ext)
+
+    @staticmethod
+    async def get_task_column_logs(task_details_key: str) -> dict:
+        """获取子任务的列流转历史，含每段停留时长、分配天数、是否超时、是否当前列"""
+        rows = await TaskCenterDao.get_task_column_logs(task_details_key)
+        now = datetime.now()
+        logs = []
+        total_elapsed = 0.0
+        total_allocated = 0.0
+        for row in rows:
+            entered_at = row.entered_at
+            left_at = row.left_at
+            end_at = left_at if left_at else now
+            duration_seconds = (end_at - entered_at).total_seconds()
+            duration_days = round(duration_seconds / 86400, 1)
+            ratio = float(row.time_ratio) if row.time_ratio else 0
+            expect_day = float(row.expect_day) if row.expect_day else 0
+            allocated = round(expect_day * ratio, 1) if (ratio and expect_day) else 0
+            is_overtime = allocated > 0 and duration_days > allocated
+            is_current = left_at is None
+            if is_current:
+                total_elapsed += duration_days
+            else:
+                total_elapsed += duration_days
+            total_allocated += allocated
+            logs.append({
+                "column_key": row.column_key,
+                "column_name": row.column_name or "",
+                "entered_at": entered_at.strftime("%Y-%m-%d %H:%M") if entered_at else "",
+                "left_at": left_at.strftime("%Y-%m-%d %H:%M") if left_at else "",
+                "duration_days": duration_days,
+                "allocated_days": allocated,
+                "is_overtime": is_overtime,
+                "is_current": is_current,
+            })
+        return {
+            "logs": logs,
+            "total_elapsed_days": round(total_elapsed, 1),
+            "total_allocated_days": round(total_allocated, 1),
+            "expect_day": float(rows[0].expect_day) if rows and rows[0].expect_day else 0,
+        }

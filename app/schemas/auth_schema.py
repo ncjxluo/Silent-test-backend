@@ -17,6 +17,7 @@ class LoginResponse(BaseModel):
     username: Optional[str]
     user_url: Optional[str]
     access_token: Optional[str]
+    user_preference: Optional[dict] = None
 
     class Config:
         orm_mode = True

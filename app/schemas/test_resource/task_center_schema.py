@@ -27,6 +27,7 @@ class KanbanItem(BaseModel):
     column_name: Optional[str]
     sort_order: Optional[str]
     column_status: Optional[str]
+    time_ratio: Optional[float] = None
 
 
 class KanbanResponse(BaseModel):
@@ -120,6 +121,9 @@ class ColumnsTaskItem(BaseModel):
     priority: Optional[str]
     assignee_key: Optional[str]
     expect_day: Optional[str]
+    is_complete: Optional[str] = None
+    acceptance_status: Optional[str] = None
+    column_entered_at: Optional[datetime] = None
 
 class ColumnsTask(BaseModel):
 
@@ -128,6 +132,7 @@ class ColumnsTask(BaseModel):
     column_name: Optional[str]
     sort_order: Optional[str]
     column_status: Optional[str]
+    time_ratio: Optional[float] = None
     tasks: Optional[List[ColumnsTaskItem]] = []
 
 class ColumnsTasksResponse(BaseModel):
@@ -140,3 +145,35 @@ class EditKanbanTasksRequest(BaseModel):
     task_details_key: str
     column_key: str
     column_status:str
+
+
+class UpdateAcceptanceStatusRequest(BaseModel):
+
+    task_key: str
+    task_details_key: str
+    acceptance_status: str
+
+
+class StoryDetailResponse(BaseModel):
+
+    realname: Optional[str] = ""
+    spec: Optional[str] = ""
+    msg: Optional[str] = ""
+
+
+class TaskColumnLogItem(BaseModel):
+    column_key: Optional[str] = None
+    column_name: Optional[str] = None
+    entered_at: Optional[str] = None
+    left_at: Optional[str] = None
+    duration_days: float = 0
+    allocated_days: float = 0
+    is_overtime: bool = False
+    is_current: bool = False
+
+
+class TaskColumnLogsResponse(BaseModel):
+    logs: List[TaskColumnLogItem] = []
+    total_elapsed_days: float = 0
+    total_allocated_days: float = 0
+    expect_day: float = 0

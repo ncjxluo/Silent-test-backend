@@ -21,5 +21,6 @@ class StrKanbanColumns(SQLModel, table=True):
     column_name: str = Field(max_length=60, default=None, description="看板列的名字")
     sort_order: str = Field(max_length=500, default=None, description="列的排序")
     column_status: str = Field(max_length=20, default=None, description="列的所代表的状态")
+    time_ratio: Optional[float] = Field(default=None, ge=0, le=1, description="时间占比 0~1")
     created_at: datetime = Field(default_factory=lambda: datetime.now())
     updated_at: Optional[datetime] = Field(default_factory=lambda: datetime.now())

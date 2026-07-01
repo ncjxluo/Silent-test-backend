@@ -11,7 +11,17 @@ from app.core.dependencies import get_current_user
 from app.services.menu.menu_services import MenuServices
 from app.schemas.workbench.menu_schema import MenuResponse
 from app.services.dashboard.dashboard_service import DashboardService
-from app.schemas.systems.manage import NoticeResponse,MemoRequest,MemosResponse,EditMemoRequest,DelMemoRequest,IfaceAutomationStatisticsResponse
+from app.schemas.systems.manage import (
+    NoticeResponse,
+    MemoRequest,
+    MemosResponse,
+    EditMemoRequest,
+    DelMemoRequest,
+    IfaceAutomationStatisticsResponse,
+    TodoNoticeListResponse,
+    CompleteTodoNoticeRequest,
+    CompleteTodoNoticeResponse,
+)
 from app.schemas.base import ApiResponse
 from typing import List
 
@@ -37,6 +47,12 @@ async def get_memo(current_page:int = 1, current_count:int = 30, current_user_ke
     return ApiResponse(data=memos) # type: ignore
 
 
+@router.get("/get_todo_notice", response_model=ApiResponse[TodoNoticeListResponse])
+async def get_todo_notice(current_page:int = 1, current_count:int = 30, current_user_key: str = Depends(get_current_user)):
+    notices = await DashboardService.get_todo_notices(current_user_key, current_page, current_count)
+    return ApiResponse(data=notices) # type: ignore
+
+
 @router.get("/get_iface_automation_statistics", response_model=ApiResponse[IfaceAutomationStatisticsResponse])
 async def get_iface_automation_statistics(current_user_key: str = Depends(get_current_user)):
     statistics = await DashboardService.get_iface_automation_statistics()
@@ -56,6 +72,12 @@ async def del_memo(obj:DelMemoRequest, current_user_key: str = Depends(get_curre
 @router.post("/edit_memo",response_model=ApiResponse)
 async def edit_memo(obj:EditMemoRequest, current_user_key: str = Depends(get_current_user)):
     res = await DashboardService.edit_memo(obj.memo_key, obj.memo_complete)
+    return ApiResponse(data=res) # type: ignore
+
+
+@router.post("/complete_todo_notice", response_model=ApiResponse[CompleteTodoNoticeResponse])
+async def complete_todo_notice(obj: CompleteTodoNoticeRequest, current_user_key: str = Depends(get_current_user)):
+    res = await DashboardService.complete_todo_notice(current_user_key, obj.notice_key)
     return ApiResponse(data=res) # type: ignore
 
 

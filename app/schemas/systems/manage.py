@@ -3,9 +3,9 @@
 # @Author  : lwc
 # @File    : manage.py
 # @Description :
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from app.schemas.base_res_model import BaseResponseModel
-from typing import Optional,List
+from typing import Optional,List,Dict,Any
 from datetime import datetime
 
 
@@ -46,6 +46,38 @@ class MemosResponse(BaseResponseModel):
 
     total_count: int
     memos: List[MemoItemResponse]
+
+
+class TodoNoticeItemResponse(BaseResponseModel):
+
+    notice_key: Optional[str]
+    todo_type: Optional[str]
+    todo_title: Optional[str]
+    todo_content: Optional[str]
+    todo_status: Optional[str]
+    biz_type: Optional[str]
+    biz_key: Optional[str]
+    project_key: Optional[str]
+    sender_user_key: Optional[str]
+    receiver_user_key: Optional[str]
+    action_payload: Dict[str, Any] = Field(default_factory=dict)
+    created_at: Optional[datetime]
+
+
+class TodoNoticeListResponse(BaseResponseModel):
+
+    total_count: int
+    notice_list: List[TodoNoticeItemResponse]
+
+
+class CompleteTodoNoticeRequest(BaseModel):
+
+    notice_key: Optional[str]
+
+
+class CompleteTodoNoticeResponse(BaseResponseModel):
+
+    msg: Optional[str]
 
 
 class BugPieItemResponse(BaseResponseModel):

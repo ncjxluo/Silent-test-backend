@@ -7,15 +7,18 @@
 from datetime import datetime
 from typing import List, Optional
 
+from sqlalchemy import func
 from sqlmodel import and_, desc, select, update
 
 from app.core.db import async_session
 from app.models.str_api_case_ref import StrApiCaseRef
 from app.models.str_api_document import StrApiDocument
+from app.models.str_api_folder import StrApiFolder
 from app.models.str_scan_change import StrScanChange
 from app.models.str_scan_change_detail import StrScanChangeDetail
 from app.models.str_scan_log import StrScanLog
 from app.models.str_scan_task import StrScanTask
+from app.models.str_sys_user import StrSysUser
 
 
 class ApiScanDao:
@@ -107,12 +110,24 @@ class ApiScanDao:
             if api_branch_key:
                 conditions.append(StrScanTask.api_branch_key == api_branch_key)
 
-            query = select(StrScanTask)
+            query = select(
+                StrScanTask,
+                func.coalesce(StrSysUser.nickname, StrSysUser.username, StrScanTask.creator).label("creator_name")
+            ).join(
+                StrSysUser,
+                StrSysUser.user_key == StrScanTask.creator,
+                isouter=True
+            )
             if conditions:
                 query = query.where(and_(*conditions))
             query = query.order_by(desc(StrScanTask.created_at))
             result = await session.execute(query)
-            res_data = result.scalars().all()
+            rows = result.all()
+            res_data = []
+            for task, creator_name in rows:
+                task_data = task.model_dump()
+                task_data["creator"] = creator_name or task.creator
+                res_data.append(task_data)
         return res_data
 
     @staticmethod
@@ -168,6 +183,41 @@ class ApiScanDao:
         return res_data
 
     @staticmethod
+    async def get_doc_group_map(doc_keys: List[str]):
+        doc_keys = [doc_key for doc_key in doc_keys if doc_key]
+        if not doc_keys:
+            return {}
+
+        async with async_session() as session:
+            query = select(
+                StrApiDocument.doc_key,
+                StrApiFolder.folder_key,
+                StrApiFolder.folder_name
+            ).join(
+                StrApiFolder,
+                and_(
+                    StrApiFolder.folder_key == StrApiDocument.folder_key,
+                    StrApiFolder.is_delete == 0
+                ),
+                isouter=True
+            ).where(
+                and_(
+                    StrApiDocument.doc_key.in_(doc_keys),
+                    StrApiDocument.is_delete == 0
+                )
+            )
+            result = await session.execute(query)
+            rows = result.all()
+
+        return {
+            doc_key: {
+                "folder_key": folder_key,
+                "folder_name": folder_name
+            }
+            for doc_key, folder_key, folder_name in rows
+        }
+
+    @staticmethod
     async def get_scan_change(change_key: str):
         async with async_session() as session:
             query = select(StrScanChange).where(
@@ -209,6 +259,7 @@ class ApiScanDao:
             query = select(
                 StrApiDocument.doc_key,
                 StrApiDocument.project_key,
+                StrApiDocument.folder_key,
                 StrApiDocument.branch_key,
                 StrApiDocument.doc_name,
                 StrApiDocument.doc_path,
@@ -221,12 +272,20 @@ class ApiScanDao:
                 StrApiDocument.doc_res_content_type,
                 StrApiDocument.doc_res_params,
                 StrApiDocument.doc_res_required,
-                StrApiDocument.doc_desc
+                StrApiDocument.doc_desc,
+                StrApiFolder.folder_name.label("folder_name")
             ).where(and_(
                 StrApiDocument.project_key == api_project_key,
                 StrApiDocument.branch_key == api_branch_key,
                 StrApiDocument.is_delete == 0
-            ))
+            )).join(
+                StrApiFolder,
+                and_(
+                    StrApiFolder.folder_key == StrApiDocument.folder_key,
+                    StrApiFolder.is_delete == 0
+                ),
+                isouter=True
+            )
             result = await session.execute(query)
             res_data = result.mappings().all()
         return res_data

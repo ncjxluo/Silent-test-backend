@@ -5,6 +5,7 @@
 # @Description :
 import uuid
 
+from datetime import datetime
 from app.core.db import async_session
 from sqlmodel import select,delete,update,and_,desc,func,or_,literal
 from typing import List
@@ -12,6 +13,7 @@ from app.models.str_kanban_boards import StrKanbanBoards
 from app.models.str_kanban_columns import StrKanbanColumns
 from app.models.str_testing_task import StrTestingTask
 from app.models.str_testing_task_details import StrTestingTaskDetails
+from app.models.str_task_column_log import StrTaskColumnLog
 from app.utils.my_util import is_empty
 
 class TaskCenterDao:
@@ -33,6 +35,7 @@ class TaskCenterDao:
                         column_name=item.get("column_name"),
                         sort_order=item.get("sort_order"),
                         column_status=item.get("column_status"),
+                        time_ratio=item.get("time_ratio"),
                     )
                     kanban_column_list.append(kanban_column)
                 session.add(kanban)
@@ -46,7 +49,7 @@ class TaskCenterDao:
     async def get_kanban_temp(k_name:str, current_page:int, current_count:int) -> dict:
         async with (async_session() as session):
             query = select(StrKanbanBoards.board_key, StrKanbanBoards.board_name, StrKanbanBoards.board_description,
-                           StrKanbanColumns.column_key, StrKanbanColumns.column_name, StrKanbanColumns.sort_order, StrKanbanColumns.column_status).join(
+                           StrKanbanColumns.column_key, StrKanbanColumns.column_name, StrKanbanColumns.sort_order, StrKanbanColumns.column_status, StrKanbanColumns.time_ratio).join(
                 StrKanbanColumns, StrKanbanColumns.board_key == StrKanbanBoards.board_key, isouter=True
             ).order_by(StrKanbanColumns.board_key,StrKanbanColumns.sort_order)
             if not is_empty(k_name):
@@ -92,6 +95,7 @@ class TaskCenterDao:
                             column_name=item.get("column_name"),
                             sort_order=item.get("sort_order"),
                             column_status=item.get("column_status"),
+                            time_ratio=item.get("time_ratio"),
                         )
                         kanban_column_list.append(kanban_column)
                     else:
@@ -103,7 +107,8 @@ class TaskCenterDao:
                         ).values(
                             column_name = item.get("column_name"),
                             sort_order= item.get("sort_order"),
-                            column_status=item.get("column_status")
+                            column_status=item.get("column_status"),
+                            time_ratio=item.get("time_ratio"),
                         )
                         await session.execute(u_k_c_sql)
                 session.add_all(kanban_column_list)
@@ -150,8 +155,19 @@ class TaskCenterDao:
                     release_time = release_time,
                     is_complete = is_complete,
                 )
+                column_keys = [item.get("column_key") for item in task_details]
+                col_map = {}
+                if column_keys:
+                    col_query = select(StrKanbanColumns.column_key, StrKanbanColumns.column_name).where(
+                        StrKanbanColumns.column_key.in_(column_keys)
+                    )
+                    col_result = await session.execute(col_query)
+                    col_map = {row[0]: row[1] for row in col_result.all()}
+
                 task_details_list = []
+                log_list = []
                 for item in task_details:
+                    c_key = item.get("column_key")
                     task_detail = StrTestingTaskDetails(
                         task_details_key = item.get("task_details_key"),
                         task_key = task_key,
@@ -162,13 +178,20 @@ class TaskCenterDao:
                         assignee_key = item.get("assignee_key"),
                         expect_day = item.get("expect_day"),
                         board_key =  item.get("board_key"),
-                        column_key = item.get("column_key"),
-                        is_complete = is_complete
+                        column_key = c_key,
+                        is_complete = is_complete,
                     )
                     task_details_list.append(task_detail)
+                    log_list.append(StrTaskColumnLog(
+                        task_details_key=item.get("task_details_key"),
+                        column_key=c_key,
+                        column_name=col_map.get(c_key, ''),
+                        entered_at=datetime.now(),
+                    ))
                 print(task_details_list)
                 session.add(task)
                 session.add_all(task_details_list)
+                session.add_all(log_list)
                 await session.commit()
             return {"msg": "新增成功"}
         except Exception as e:
@@ -186,7 +209,13 @@ class TaskCenterDao:
                     release_time=release_time,
                 )
                 await session.execute(u_task_sql)
+                col_name = ''
+                if columns_key:
+                    col_q = select(StrKanbanColumns.column_name).where(StrKanbanColumns.column_key == columns_key)
+                    col_r = await session.execute(col_q)
+                    col_name = col_r.scalar_one_or_none() or ''
                 task_details_list = []
+                log_list = []
                 for item in task_details:
                     if '新增' in item.get("task_details_key"):
                         d_key = str(uuid.uuid4())
@@ -201,9 +230,15 @@ class TaskCenterDao:
                             expect_day=item.get("expect_day"),
                             board_key=board_key,
                             column_key=columns_key,
-                            is_complete='未开始'
+                            is_complete='未开始',
                         )
                         task_details_list.append(task_detail)
+                        log_list.append(StrTaskColumnLog(
+                            task_details_key=d_key,
+                            column_key=columns_key,
+                            column_name=col_name,
+                            entered_at=datetime.now(),
+                        ))
 
                     else:
                         u_task_d_sql = update(StrTestingTaskDetails).where(
@@ -221,6 +256,7 @@ class TaskCenterDao:
                         )
                         await session.execute(u_task_d_sql)
                 session.add_all(task_details_list)
+                session.add_all(log_list)
 
 
                 await session.commit()
@@ -434,12 +470,17 @@ class TaskCenterDao:
                     StrTestingTaskDetails.task_details_title.like(f'%{condition}%')
                 )
             query = select(StrKanbanColumns.board_key, StrKanbanColumns.column_key, StrKanbanColumns.column_name,
-                            StrKanbanColumns.sort_order,StrKanbanColumns.column_status,
+                            StrKanbanColumns.sort_order,StrKanbanColumns.column_status,StrKanbanColumns.time_ratio,
                             StrTestingTaskDetails.task_key,StrTestingTaskDetails.task_details_key,StrTestingTaskDetails.task_details_title,
                            StrTestingTaskDetails.correlation_num,StrTestingTaskDetails.description,StrTestingTaskDetails.priority,
-                           StrTestingTaskDetails.assignee_key,StrTestingTaskDetails.expect_day
+                           StrTestingTaskDetails.assignee_key,StrTestingTaskDetails.expect_day,
+                           StrTestingTaskDetails.is_complete,StrTestingTaskDetails.acceptance_status,
+                           StrTaskColumnLog.entered_at.label('column_entered_at')
                                ).join(StrTestingTaskDetails, and_(
                     *join_conditions
+                ), isouter=True).join(StrTaskColumnLog, and_(
+                    StrTaskColumnLog.task_details_key == StrTestingTaskDetails.task_details_key,
+                    StrTaskColumnLog.left_at == None,
                 ), isouter=True).where(
                             StrKanbanColumns.board_key == board_key
                 ).order_by(StrKanbanColumns.sort_order, StrTestingTaskDetails.assignee_key)
@@ -467,6 +508,49 @@ class TaskCenterDao:
                 ).values(
                     column_key = column_key,
                     is_complete = column_status,
+                )
+                await session.execute(e_sql)
+
+                col_name = ''
+                col_q = select(StrKanbanColumns.column_name).where(StrKanbanColumns.column_key == column_key)
+                col_r = await session.execute(col_q)
+                col_name = col_r.scalar_one_or_none() or ''
+
+                up_sql = update(StrTaskColumnLog).where(
+                    StrTaskColumnLog.task_details_key == task_details_key,
+                    StrTaskColumnLog.left_at == None,
+                ).values(left_at=datetime.now())
+                await session.execute(up_sql)
+
+                new_log = StrTaskColumnLog(
+                    task_details_key=task_details_key,
+                    column_key=column_key,
+                    column_name=col_name,
+                    entered_at=datetime.now(),
+                )
+                session.add(new_log)
+
+                await session.commit()
+                return "success"
+        except Exception as e:
+            return "fail"
+
+    @staticmethod
+    async def update_acceptance_status(task_key: str, task_details_key: str, acceptance_status: str) -> str:
+        """
+        更新任务验收状态
+        :param task_key:
+        :param task_details_key:
+        :param acceptance_status: 通过 / 空字符串
+        :return:
+        """
+        try:
+            async with (async_session() as session):
+                e_sql = update(StrTestingTaskDetails).where(
+                    StrTestingTaskDetails.task_key == task_key,
+                    StrTestingTaskDetails.task_details_key == task_details_key,
+                ).values(
+                    acceptance_status = acceptance_status,
                 )
                 await session.execute(e_sql)
                 await session.commit()
@@ -508,3 +592,29 @@ class TaskCenterDao:
                 return "success"
         except Exception as e:
             return "fail"
+
+    @staticmethod
+    async def get_task_column_logs(task_details_key: str) -> list:
+        """
+        查询某子任务的列流转历史，按进入时间升序
+        JOIN str_kanban_columns 取 time_ratio，用于超时判定
+        JOIN str_testing_task_details 取 expect_day
+        """
+        async with async_session() as session:
+            query = select(
+                StrTaskColumnLog.id,
+                StrTaskColumnLog.column_key,
+                StrTaskColumnLog.column_name,
+                StrTaskColumnLog.entered_at,
+                StrTaskColumnLog.left_at,
+                StrKanbanColumns.time_ratio,
+                StrTestingTaskDetails.expect_day,
+            ).outerjoin(
+                StrKanbanColumns, StrKanbanColumns.column_key == StrTaskColumnLog.column_key
+            ).outerjoin(
+                StrTestingTaskDetails, StrTestingTaskDetails.task_details_key == StrTaskColumnLog.task_details_key
+            ).where(
+                StrTaskColumnLog.task_details_key == task_details_key
+            ).order_by(StrTaskColumnLog.entered_at)
+            result = await session.execute(query)
+            return result.all()
