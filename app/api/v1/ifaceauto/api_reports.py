@@ -36,9 +36,9 @@ async def get_api_all_cases_statistic(suite_key:str = "0", plan_key: str = "0", 
 
 
 @router.get("/get_api_all_cases", response_model=ApiResponse[CasesResponse])
-async def get_api_all_cases(suite_key:str = "0", plan_key: str = "0", current_page:int = 1, current_count:int = 30, path:str = None, status:str = None, s_time:str = None, e_time:str = None, fuzzy_search:str = None , current_user_key: str = Depends(get_current_user)):
-    print(fuzzy_search)
-    data = await ApiReportsService.get_cases(suite_key, plan_key, current_page, current_count, path, status, s_time, e_time,fuzzy_search)
+async def get_api_all_cases(suite_key:str = "0", plan_key: str = "0", current_page:int = 1, current_count:int = 30, path:str = None, status:str = None, s_time:str = None, e_time:str = None, fuzzy_search:str = None, case_key: str = None, current_user_key: str = Depends(get_current_user)):
+    print(f"我来了{fuzzy_search},{case_key}")
+    data = await ApiReportsService.get_cases(suite_key, plan_key, current_page, current_count, path, status, s_time, e_time, fuzzy_search, case_key)
     return ApiResponse(data=data) # type: ignore
 
 

@@ -15,6 +15,8 @@ from app.models.str_api_case_branch import StrApiCaseBranch
 from app.models.str_api_case_folder import StrApiCaseFolder
 from app.models.str_api_test_case import StrApiTestCase
 from app.models.str_api_component import StrApiComponent
+from app.models.str_api_project import StrApiProject
+from app.models.str_api_branch import StrApiBranch
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.str_api_case_ref import StrApiCaseRef
 from app.dao.ifaceauto.api_case_template_dao import ApiCaseTemplateDao
@@ -382,10 +384,35 @@ class ApiTestCaserDao:
         """
         async with async_session() as session:
             quary = select(
-                StrApiCaseBranch
-            ).where(and_(StrApiCaseBranch.is_delete == 0, StrApiCaseBranch.case_project_key == case_project_key)).order_by(desc(StrApiCaseBranch.case_branch_order))
+                StrApiCaseBranch.case_branch_key,
+                StrApiCaseBranch.case_branch_name,
+                StrApiCaseBranch.is_default,
+                StrApiCaseBranch.created_at,
+                StrApiCaseBranch.api_project_key,
+                StrApiCaseBranch.api_branch_key,
+                StrApiProject.project_name.label("api_project_name"),
+                StrApiBranch.branch_name.label("api_branch_name"),
+            ).select_from(StrApiCaseBranch).outerjoin(
+                StrApiProject,
+                and_(
+                    StrApiProject.project_key == StrApiCaseBranch.api_project_key,
+                    StrApiProject.is_delete == 0,
+                ),
+            ).outerjoin(
+                StrApiBranch,
+                and_(
+                    StrApiBranch.branch_key == StrApiCaseBranch.api_branch_key,
+                    StrApiBranch.project_key == StrApiCaseBranch.api_project_key,
+                    StrApiBranch.is_delete == 0,
+                ),
+            ).where(
+                and_(
+                    StrApiCaseBranch.is_delete == 0,
+                    StrApiCaseBranch.case_project_key == case_project_key,
+                )
+            ).order_by(desc(StrApiCaseBranch.case_branch_order))
             result = await session.execute(quary)
-            res_data = result.scalars().all()
+            res_data = result.mappings().all()
         return res_data
 
     @staticmethod
@@ -477,7 +504,7 @@ class ApiTestCaserDao:
 
 
     @staticmethod
-    async def manage_api_testcase(case_project_key:str, case_branch_key:str, case_folder_key:str, case_key:str,
+    async def manage_api_testcase(case_project_key:str, case_branch_key:str, case_folder_key:Optional[str], case_key:str,
                                   case_name:str, case_content:str, case_struct_data:str, case_ref_data: list,
                                   api_project_key:str, api_branch_key:str, current_user_key: str,
                                   template_meta: Optional[Dict[str, Any]]):

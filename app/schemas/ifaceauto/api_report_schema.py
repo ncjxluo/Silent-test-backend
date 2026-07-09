@@ -84,6 +84,9 @@ class CaseResponse(BaseModel):
     case_status: Optional[str]
     sql: Optional[str] = None
     remarks: Optional[str]
+    ai_analysis_status: Optional[str] = None
+    ai_failure_category: Optional[str] = None
+    ai_summary: Optional[str] = None
     child_item: Optional[List[CasesItem]] = []
 
 

@@ -77,6 +77,7 @@ async def global_exception_handler(request: Request, exc: Exception):
 
 app.add_middleware(
     CORSMiddleware,
+    # allow_origins=build_allowed_origins(),
     allow_origins=["*"],
     allow_credentials=True,
     allow_methods=["*"],  # 允许所有方法

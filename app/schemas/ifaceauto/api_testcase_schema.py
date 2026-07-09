@@ -9,6 +9,7 @@ from typing import Optional,Dict,List,Union
 from pydantic import RootModel
 from datetime import datetime
 from app.schemas.base_res_model import BaseResponseModel
+from app.schemas.ifaceauto.api_report_schema import ApiPlansResponse
 
 
 class AddApiCaseProjectRequest(BaseModel):
@@ -58,6 +59,8 @@ class ApiCaseBranchResponse(BaseResponseModel):
     created_at: Optional[datetime]
     api_project_key: Optional[str]
     api_branch_key: Optional[str]
+    api_project_name: Optional[str]
+    api_branch_name: Optional[str]
 
 class TestCaseItem(BaseModel):
     case_project_key: str
@@ -139,23 +142,41 @@ class ApiTestCaseRequest(BaseModel):
 
     case_key:str
     case_project_key:str
-    case_folder_key:str
+    case_folder_key: Optional[str] = None
     case_branch_key: str
     case_name: str
     case_content: str
     case_struct_data: List
     template_meta: Optional[CaseTemplateMetaRequest] = None
-    api_project_key: Optional[str]
-    api_branch_key: Optional[str]
+    api_project_key: Optional[str] = None
+    api_branch_key: Optional[str] = None
 
 
 class DebugTestCaseRequest(BaseModel):
 
     agent_key: str
+    case_key: str
     case_name: str
     case_content: str
-    api_project_key: Optional[str]
-    api_branch_key: Optional[str]
+    api_project_key: Optional[str] = None
+    api_branch_key: Optional[str] = None
+
+
+class DebugResultResponse(BaseModel):
+    """承载某个用例最近一次调试结果的定位信息。"""
+
+    suite_key: str
+    plan_key: str
+    case_key: str
+    case_name: Optional[str] = None
+
+
+class DebugHistoryResponse(BaseModel):
+    """承载某个原始用例的全部调试历史摘要。"""
+
+    case_key: str
+    case_name: Optional[str] = None
+    histories: List[ApiPlansResponse] = []
 
 
 class TaskTestCaseRequest(BaseModel):
@@ -164,8 +185,8 @@ class TaskTestCaseRequest(BaseModel):
     twins_flame: bool
     agent_key: str
     task_cases: List
-    api_project_key: Optional[str]
-    api_branch_key: Optional[str]
+    api_project_key: Optional[str] = None
+    api_branch_key: Optional[str] = None
 
 class DelTestCaseRequest(BaseModel):
 

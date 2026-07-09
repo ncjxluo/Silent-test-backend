@@ -27,6 +27,7 @@ from app.schemas.ifaceauto.api_manager_schema import (
     DelEnvRequest,
     ApiDebugRequest,
     ManageApiRequest,
+    CopyApiRequest,
     DelApiRequest,
     ApiDocResponse
 )
@@ -144,10 +145,16 @@ async def api_debug(obj:ApiDebugRequest, current_user_key: str = Depends(get_cur
 async def manage_api(obj:ManageApiRequest, current_user_key: str = Depends(get_current_user)):
     print(obj)
     res = await ApiManagerService.manage_api(obj.project_key, obj.branch_key, obj.folder_key, obj.doc_key,
-        obj.doc_name, obj.doc_method, obj.doc_path, obj.doc_desc,
+        obj.doc_name, obj.doc_operationId, obj.doc_method, obj.doc_path, obj.doc_desc,
         obj.apiParams, obj.apiParamsFdata, obj.apiParamsJson, obj.debug_json_params,
-        obj.req_content_type, obj.res_content_type, obj.apiResResult, obj.version, obj.author
+        obj.req_content_type, obj.res_content_type, obj.apiResResult, obj.version, obj.author,
+        obj.doc_req_required
     )
+    return ApiResponse(data=res) # type: ignore
+
+@router.post("/copy_api",response_model=ApiResponse)
+async def copy_api(obj:CopyApiRequest, current_user_key: str = Depends(get_current_user)):
+    res = await ApiManagerService.copy_api(obj.project_key, obj.branch_key, obj.doc_key)
     return ApiResponse(data=res) # type: ignore
 
 

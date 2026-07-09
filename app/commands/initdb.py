@@ -24,6 +24,13 @@ from app.models.str_case_template_version import StrCaseTemplateVersion
 from app.models.str_case_template_slot import StrCaseTemplateSlot
 from app.models.str_case_template_case_ref import StrCaseTemplateCaseRef
 from app.models.str_todo_notice import StrTodoNotice
+from app.models.str_api_analysis_task import StrApiAnalysisTask
+from app.models.str_api_analysis_case_result import StrApiAnalysisCaseResult
+from app.models.str_api_analysis_task_log import StrApiAnalysisTaskLog
+from app.models.str_api_debug_record import StrApiDebugRecord
+from app.models.str_api_record_session import StrApiRecordSession
+from app.models.str_api_record_request import StrApiRecordRequest
+from app.models.str_api_doc_param_record import StrApiDocParamRecord
 
 async def init_db():
     """

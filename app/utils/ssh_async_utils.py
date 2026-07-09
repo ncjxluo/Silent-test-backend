@@ -5,7 +5,7 @@
 # @Description : 操作shell的类
 
 import asyncssh
-from typing import Dict, Any, Optional
+from typing import Optional
 from asyncssh import SSHClientConnection
 
 
@@ -93,3 +93,25 @@ class SSHSession:
     async def get_conn(self)-> SSHClientConnection:
         conn = await asyncssh.connect(self.host, port=self.port, username=self.username, password=self.password, known_hosts=None, login_timeout=15)
         return conn
+
+    async def upload_file(self, local_path: str, remote_path: str):
+        async with asyncssh.connect(
+            self.host,
+            port=self.port,
+            username=self.username,
+            password=self.password,
+            known_hosts=None,
+            login_timeout=15
+        ) as conn:
+            await asyncssh.scp(local_path, (conn, remote_path))
+
+    async def download_file(self, remote_path: str, local_path: str):
+        async with asyncssh.connect(
+            self.host,
+            port=self.port,
+            username=self.username,
+            password=self.password,
+            known_hosts=None,
+            login_timeout=15
+        ) as conn:
+            await asyncssh.scp((conn, remote_path), local_path)

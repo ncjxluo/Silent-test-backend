@@ -117,11 +117,12 @@ class ApiReportsService:
 
     @staticmethod
     async def get_cases(suite_key: str, plan_key: str, current_page: int = 1, current_count: int = 30, path: str = None,
-                        status: str = None, s_time: str = None, e_time: str = None, fuzzy_search: str = None):
+                        status: str = None, s_time: str = None, e_time: str = None, fuzzy_search: str = None,
+                        case_key: str = None):
         case_keys, total_count = await ApiReportsDao.get_paginated_case_keys(
-            suite_key, plan_key, current_page, current_count, path, s_time, e_time, fuzzy_search, status
+            suite_key, plan_key, current_page, current_count, path, s_time, e_time, fuzzy_search, status, case_key
         )
-        print(f"case_keys{case_keys}")
+        print(f"case_keys: {case_keys}")
         if not case_keys:
             return {"total_count": total_count, "cases": []}
         detail_resp = await ApiReportsDao.get_case_steps(suite_key, plan_key, case_keys)
@@ -135,7 +136,7 @@ class ApiReportsService:
                 case_status_map[ck] = 0
             if step.get("assert_res_sign") == "整体断言:失败":
                 case_status_map[ck] = 1
-        case_map = await ApiReportsDao.get_case_datas(case_keys)
+        case_map = await ApiReportsDao.get_case_datas(suite_key, plan_key, case_keys)
         result_list = []
         for ck in case_keys:  # 用第一步返回的顺序，保证分页稳定
             case_info = case_map.get(ck, {

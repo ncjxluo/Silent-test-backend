@@ -156,6 +156,7 @@ class ManageApiRequest(BaseModel):
     folder_key: str
     doc_key: str
     doc_name:str
+    doc_operationId: Optional[str] = None
     doc_method: str
     doc_path: str
     doc_desc: str
@@ -168,6 +169,12 @@ class ManageApiRequest(BaseModel):
     apiResResult:List
     version: str
     author: str
+    doc_req_required: Optional[List] = None
+
+class CopyApiRequest(BaseModel):
+    project_key: str
+    branch_key: str
+    doc_key: str
 
 class DelApiRequest(BaseModel):
     doc_key: str

@@ -18,6 +18,7 @@ from app.utils.http_content_type_enum import HttpContentTypeEnum
 from app.utils.parser_xml import parse_test_plan_xml
 from app.dao.ifaceauto.api_task_dao import ApiTaskDao
 from app.dao.ifaceauto.api_manager_dao import ApiManagerDao
+from app.services.ifaceauto.api_reports import ApiReportsService
 from app.models.str_test_suite import StrTestSuite
 from app.models.str_test_plan import StrTestPlan
 import yaml
@@ -157,7 +158,7 @@ class ApiTestCaseService:
 
 
     @staticmethod
-    async def manage_api_testcase(case_project_key:str, case_branch_key:str, case_folder_key:str, case_key:str, case_name:str,
+    async def manage_api_testcase(case_project_key:str, case_branch_key:str, case_folder_key:Optional[str], case_key:str, case_name:str,
                                   case_content:str, case_struct_data:List, api_project_key:str, api_branch_key:str,
                                   current_user_key: str, template_meta: Optional[Dict[str, Any]]):
         ese = ExtractSmeterElement()
@@ -176,7 +177,7 @@ class ApiTestCaseService:
         return data
 
     @staticmethod
-    async def debug_api_testcase(agent_key:str ,case_name:str, case_content:str, current_user_key:str, api_project_key:str, api_branch_key:str):
+    async def debug_api_testcase(agent_key:str, case_key:str, case_name:str, case_content:str, current_user_key:str, api_project_key:str, api_branch_key:str):
         try:
             api_data = parse_test_plan_xml(case_content)
             api_list = []
@@ -186,14 +187,83 @@ class ApiTestCaseService:
                                                            item.get('interface_name'))
                 api_list.append(res_data[0].doc_content)
             task_key = str(uuid.uuid4())
+            plan_key = str(uuid.uuid4())
             res = await ApiTaskDao.assign_temp_task(
-                task_key,'临时调试任务', agent_key, 'ready','api',
-                str(uuid.uuid4()), case_name, case_content, json.dumps(api_list, ensure_ascii=False), current_user_key
+                task_key, '临时调试任务', agent_key, 'ready', 'api',
+                plan_key, case_key, case_name, case_content, json.dumps(api_list, ensure_ascii=False), current_user_key
             )
             return {"msg": f"{res.get('msg')}", "task_key": f"{task_key}"}
         except Exception as e:
             print(e)
             return {"msg": "任务下发失败"}
+
+    @staticmethod
+    async def get_latest_debug_result(case_key: str, current_user_key: str):
+        """返回当前用户某个用例最近一次调试对应的 suite/plan/case 信息。"""
+        record = await ApiTaskDao.get_latest_debug_record(current_user_key, case_key)
+        if record is None:
+            return None
+        return {
+            "suite_key": record.suite_key,
+            "plan_key": record.plan_key,
+            "case_key": record.case_key,
+            "case_name": record.case_name,
+        }
+
+    @staticmethod
+    async def get_debug_history(case_key: str, current_user_key: str):
+        """返回当前用户某个原始用例的全部调试历史摘要。"""
+        records = await ApiTaskDao.get_debug_history_records(current_user_key, case_key)
+        if not records:
+            return {"case_key": case_key, "case_name": None, "histories": []}
+
+        histories = []
+        for record in records:
+            plan_resp = await ApiReportsService.get_all_plans(record.suite_key, 1, 200, None)
+            target_plan = None
+            for plan in plan_resp.get("plans", []):
+                if hasattr(plan, "get"):
+                    plan_key_value = plan.get("plan_key")
+                else:
+                    plan_key_value = getattr(plan, "plan_key", None)
+                if plan_key_value == record.plan_key:
+                    target_plan = plan
+                    break
+
+            if target_plan is None:
+                histories.append({
+                    "suite_key": record.suite_key,
+                    "plan_key": record.plan_key,
+                    "plan_name": record.case_name,
+                    "created_at": record.created_at,
+                })
+                continue
+
+            if hasattr(target_plan, "model_dump"):
+                plan_data = target_plan.model_dump()
+            elif hasattr(target_plan, "items"):
+                plan_data = dict(target_plan)
+            else:
+                plan_data = {
+                    "suite_key": getattr(target_plan, "suite_key", None),
+                    "plan_key": getattr(target_plan, "plan_key", None),
+                    "plan_name": getattr(target_plan, "plan_name", None),
+                    "plan_task_sum": getattr(target_plan, "plan_task_sum", None),
+                    "executed_case_num": getattr(target_plan, "executed_case_num", None),
+                    "failed_case_num": getattr(target_plan, "failed_case_num", None),
+                    "status": getattr(target_plan, "status", None),
+                    "created_at": getattr(target_plan, "created_at", None),
+                    "updated_at": getattr(target_plan, "updated_at", None),
+                }
+            if not plan_data.get("created_at"):
+                plan_data["created_at"] = record.created_at
+            histories.append(plan_data)
+
+        return {
+            "case_key": case_key,
+            "case_name": records[0].case_name,
+            "histories": histories,
+        }
 
     @staticmethod
     async def send_case_task(agent_key: str, task_name: str, tasks: List, twins_flame: bool, current_user_key: str, api_project_key:str, api_branch_key:str):
@@ -227,7 +297,8 @@ class ApiTestCaseService:
                 suite_agent_key=agent_key,
                 twins_flame=1 if twins_flame else 0,
                 status='ready',
-                type='api'
+                type='api',
+                suite_type='report'
             )
             res = await ApiTaskDao.assign_tasks(suite, plans)
             return {"msg": f"{res.get('msg')}", "task_key": f"{task_key}"}

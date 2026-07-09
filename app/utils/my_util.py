@@ -83,6 +83,8 @@ def my_formatting(v: str) -> str:
 def normalize_example(value, type_):
     if value is None:
         return None
+    if isinstance(value, str) and "${" in value and "}" in value:
+        return value
     if type_ == "object":
         if isinstance(value, str):
             try:

@@ -24,6 +24,8 @@ from app.schemas.ifaceauto.api_testcase_schema import (
     ComponentsItem,
     ApiTestCaseRequest,
     DebugTestCaseRequest,
+    DebugHistoryResponse,
+    DebugResultResponse,
     TaskTestCaseRequest,
     DelTestCaseRequest,
     FoldersResponse
@@ -128,7 +130,27 @@ async def manage_api_testcase(obj:ApiTestCaseRequest, current_user_key: str = De
 @router.post("/debug_api_testcase",response_model=ApiResponse)
 async def debug_api_testcase(obj:DebugTestCaseRequest, current_user_key: str = Depends(get_current_user)):
     print(obj)
-    res = await ApiTestCaseService.debug_api_testcase(obj.agent_key, obj.case_name, obj.case_content, current_user_key,obj.api_project_key, obj.api_branch_key)
+    res = await ApiTestCaseService.debug_api_testcase(
+        obj.agent_key,
+        obj.case_key,
+        obj.case_name,
+        obj.case_content,
+        current_user_key,
+        obj.api_project_key,
+        obj.api_branch_key
+    )
+    return ApiResponse(data=res) # type: ignore
+
+
+@router.get("/get_latest_debug_result", response_model=ApiResponse[DebugResultResponse | None])
+async def get_latest_debug_result(case_key: str, current_user_key: str = Depends(get_current_user)):
+    res = await ApiTestCaseService.get_latest_debug_result(case_key, current_user_key)
+    return ApiResponse(data=res) # type: ignore
+
+
+@router.get("/get_api_case_debug_history", response_model=ApiResponse[DebugHistoryResponse])
+async def get_api_case_debug_history(case_key: str, current_user_key: str = Depends(get_current_user)):
+    res = await ApiTestCaseService.get_debug_history(case_key, current_user_key)
     return ApiResponse(data=res) # type: ignore
 
 

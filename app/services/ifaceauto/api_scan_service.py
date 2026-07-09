@@ -6,11 +6,16 @@
 
 import asyncio
 import json
+import re
 import uuid
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 import httpx
+try:
+    from pydantic.alias_generators import to_snake as pydantic_to_snake
+except Exception:  # pragma: no cover
+    pydantic_to_snake = None
 
 from app.dao.ifaceauto.api_scan_dao import ApiScanDao
 
@@ -20,6 +25,7 @@ class ApiScanService:
     HTTP_METHODS = {"get", "post", "put", "delete", "patch", "head", "options"}
     BUILTIN_AUTH_PATH = "/api/test/system/users/getauth"
     BUILTIN_AUTH_TAG = "公共模块"
+    PRESERVED_PARAM_NAMES = {"Auth", "Authorization"}
 
     @staticmethod
     async def start_api_scan_task(task_name: str, api_project_key: str, api_branch_key: str,
@@ -71,7 +77,7 @@ class ApiScanService:
             await ApiScanDao.update_scan_task_status(task_key, status='running', progress=75)
             await ApiScanService._write_task_log(
                 task_key,
-                f"Diff 完成，新增 {summary['added_count']} 个，删除 {summary['removed_count']} 个，变更 {summary['changed_count']} 个"
+                f"Diff 完成，新增 {summary['added_count']} 个，删除 {summary['removed_count']} 个，变更 {summary['changed_count']} 个，未变更 {summary['unchanged_count']} 个"
             )
 
             await ApiScanService._write_task_log(task_key, "开始影响用例分析")
@@ -465,8 +471,24 @@ class ApiScanService:
         for content_type, content_item in content.items():
             schema = content_item.get("schema")
             if schema:
-                return content_type, schema
+                return ApiScanService._normalize_content_type(content_type), schema
         return "", None
+
+    @staticmethod
+    def _normalize_content_type(content_type: Optional[str], default: str = "") -> str:
+        normalized = (content_type or "").strip().lower()
+        if not normalized or normalized == "*/*":
+            return default
+        media_type = normalized.split(";", 1)[0].strip()
+        if media_type == "json" or media_type == "application/json" or media_type.endswith("+json"):
+            return "json"
+        if media_type == "form_data" or media_type == "multipart/form-data":
+            return "form_data"
+        if media_type == "text" or media_type == "text/plain":
+            return "text"
+        if media_type == "binary" or media_type == "application/octet-stream":
+            return "binary"
+        return media_type
 
     @staticmethod
     def _pick_response(responses: dict) -> Tuple[str, dict]:
@@ -486,17 +508,57 @@ class ApiScanService:
         req_required = []
         for param in parameters:
             schema = ApiScanService._resolve_schema(param.get("schema", {}), components)
-            param_type = ApiScanService._get_schema_type(schema)
-            item = {
-                "name": param.get("name", ""),
-                "type": param_type,
-                "desc": param.get("description", ""),
-                "required": bool(param.get("required", False))
-            }
-            req_params.append(item)
-            if item["required"]:
-                req_required.append(item["name"])
+            param_items = ApiScanService._expand_operation_parameter(param, schema, components)
+            req_params.extend(param_items)
+            req_required.extend([
+                item["name"] for item in param_items
+                if item.get("required") and item.get("name")
+            ])
         return req_params, req_required
+
+    @staticmethod
+    def _expand_operation_parameter(param: dict, schema: dict, components: dict) -> List[dict]:
+        param_in = (param.get("in") or "").lower()
+        schema_type = ApiScanService._get_schema_type(schema)
+
+        # OpenAPI 有时会把 query 参数包装成 arg0/object，这里需要去掉包装层，只保留真实字段。
+        if param_in == "query" and schema_type == "object":
+            properties = schema.get("properties", {}) or {}
+            required_set = set(schema.get("required", []) or [])
+            if properties:
+                return [
+                    ApiScanService._build_shallow_param_item(
+                        name,
+                        prop_schema,
+                        name in required_set,
+                        components=components
+                    )
+                    for name, prop_schema in properties.items()
+                ]
+
+        return [ApiScanService._build_shallow_param_item(
+            param.get("name", ""),
+            schema,
+            bool(param.get("required", False)),
+            param.get("description", ""),
+            components
+        )]
+
+    @staticmethod
+    def _build_shallow_param_item(name: str, schema: dict, required: bool,
+                                  desc_override: Optional[str] = None,
+                                  components: Optional[dict] = None) -> dict:
+        resolved_schema = ApiScanService._resolve_schema(schema, components or {})
+        desc = resolved_schema.get("description", "")
+        if desc_override:
+            desc = desc_override
+        normalized_name = ApiScanService._normalize_param_name(name)
+        return {
+            "name": normalized_name,
+            "type": ApiScanService._get_schema_type(resolved_schema),
+            "desc": desc,
+            "required": required
+        }
 
     @staticmethod
     def _resolve_schema(schema: Optional[dict], components: dict, visited: Optional[Set[str]] = None) -> dict:
@@ -584,7 +646,7 @@ class ApiScanService:
         resolved_schema = ApiScanService._resolve_schema(schema, components)
         schema_type = ApiScanService._get_schema_type(resolved_schema)
         node = {
-            "name": name,
+            "name": ApiScanService._normalize_param_name(name),
             "type": schema_type,
             "desc": resolved_schema.get("description", ""),
             "required": required
@@ -599,6 +661,23 @@ class ApiScanService:
             else:
                 node["children"] = []
         return node
+
+    @staticmethod
+    def _normalize_param_name(name: Any) -> str:
+        raw_name = str(name or "").strip()
+        if not raw_name:
+            return ""
+        if raw_name in ApiScanService.PRESERVED_PARAM_NAMES:
+            return raw_name
+        # 已经是 snake_case、全小写，或者只有首字母大写的名称先保持不动。
+        # 这里只重点处理 userSuperior / organizationId / createMode 这种 lowerCamel 字段。
+        if "_" in raw_name or not any(ch.isupper() for ch in raw_name[1:]):
+            return raw_name
+        if pydantic_to_snake is not None:
+            return pydantic_to_snake(raw_name)
+        first_pass = re.sub(r"(.)([A-Z][a-z]+)", r"\1_\2", raw_name)
+        second_pass = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", first_pass)
+        return second_pass.lower()
 
     @staticmethod
     def _diff_docs(task_key: str, api_project_key: str, api_branch_key: str, local_docs: List[dict],
@@ -617,6 +696,7 @@ class ApiScanService:
         added_count = 0
         removed_count = 0
         changed_count = 0
+        unchanged_count = 0
 
         for remote_doc in remote_docs:
             local_doc = None
@@ -644,11 +724,19 @@ class ApiScanService:
 
             matched_local_doc_keys.add(local_doc["doc_key"])
             matched_count += 1
-            diff_result = ApiScanService._build_diff_result(local_doc, remote_doc)
+            diff_result = ApiScanService._build_diff_result(local_doc, remote_doc, match_type)
             if diff_result["has_change"]:
                 changed_count += 1
                 change_item, detail_items = ApiScanService._build_change_records(
                     task_key, api_project_key, api_branch_key, local_doc, remote_doc, "modified", match_type, diff_result
+                )
+                changes.append(change_item)
+                details.extend(detail_items)
+            else:
+                unchanged_count += 1
+                change_item, detail_items = ApiScanService._build_change_records(
+                    task_key, api_project_key, api_branch_key, local_doc, remote_doc, "unchanged", match_type,
+                    ApiScanService._build_unchanged_change_details(local_doc, remote_doc)
                 )
                 changes.append(change_item)
                 details.extend(detail_items)
@@ -667,7 +755,8 @@ class ApiScanService:
             "matched_count": matched_count,
             "added_count": added_count,
             "removed_count": removed_count,
-            "changed_count": changed_count
+            "changed_count": changed_count,
+            "unchanged_count": unchanged_count
         }
 
     @staticmethod
@@ -683,8 +772,10 @@ class ApiScanService:
         if diff_result is None:
             diff_result = ApiScanService._build_default_change_details(old_doc, new_doc, change_type)
 
-        old_snapshot = json.dumps(old_doc, ensure_ascii=False, indent=2) if old_doc else "{}"
-        new_snapshot = json.dumps(new_doc, ensure_ascii=False, indent=2) if new_doc else "{}"
+        old_snapshot_doc = ApiScanService._normalize_doc_for_diff(old_doc) if old_doc else None
+        new_snapshot_doc = ApiScanService._normalize_doc_for_diff(new_doc) if new_doc else None
+        old_snapshot = json.dumps(old_snapshot_doc, ensure_ascii=False, indent=2) if old_snapshot_doc else "{}"
+        new_snapshot = json.dumps(new_snapshot_doc, ensure_ascii=False, indent=2) if new_snapshot_doc else "{}"
 
         change_item = {
             "change_key": change_key,
@@ -694,7 +785,7 @@ class ApiScanService:
             "doc_key": old_doc.get("doc_key") if old_doc else None,
             "label": label,
             "change_type": change_type,
-            "status": "pending",
+            "status": ApiScanService._default_change_status(change_type),
             "risk_level": diff_result["risk_level"],
             "match_type": match_type,
             "doc_name_old": old_doc.get("doc_name") if old_doc else None,
@@ -727,6 +818,12 @@ class ApiScanService:
                 "sort_no": idx
             })
         return change_item, detail_items
+
+    @staticmethod
+    def _default_change_status(change_type: str) -> str:
+        if change_type == "unchanged":
+            return "stable"
+        return "pending"
 
     @staticmethod
     def _build_default_change_details(old_doc: Optional[dict], new_doc: Optional[dict], change_type: str) -> dict:
@@ -763,7 +860,29 @@ class ApiScanService:
         }
 
     @staticmethod
-    def _build_diff_result(old_doc: dict, new_doc: dict) -> dict:
+    def _build_unchanged_change_details(old_doc: Optional[dict], new_doc: Optional[dict]) -> dict:
+        label_method = (new_doc or old_doc).get("doc_method", "")
+        label_path = (new_doc or old_doc).get("doc_path", "")
+        reason = f"接口无变化: {label_method} {label_path}".strip()
+        return {
+            "risk_level": "low",
+            "summary": reason,
+            "details": [{
+                "section": "base",
+                "detail_type": "interface_unchanged",
+                "label": "无变化",
+                "field_path": None,
+                "old_value": None,
+                "new_value": None,
+                "reason": reason,
+                "risk_level": "low"
+            }]
+        }
+
+    @staticmethod
+    def _build_diff_result(old_doc: dict, new_doc: dict, match_type: str = "") -> dict:
+        old_doc = ApiScanService._normalize_doc_for_diff(old_doc)
+        new_doc = ApiScanService._normalize_doc_for_diff(new_doc)
         detail_list = []
         max_risk = "low"
 
@@ -791,6 +910,10 @@ class ApiScanService:
             ("doc_res_content_type", "响应类型", "response_content_type_changed", "medium"),
         ]
         for field_name, label, detail_type, risk in base_fields:
+            if field_name == "doc_operationId" and ApiScanService._should_ignore_operation_id_diff(
+                old_doc, new_doc, match_type
+            ):
+                continue
             if (old_doc.get(field_name) or "") != (new_doc.get(field_name) or ""):
                 add_detail(
                     "base",
@@ -820,10 +943,29 @@ class ApiScanService:
         }
 
     @staticmethod
+    def _should_ignore_operation_id_diff(old_doc: dict, new_doc: dict, match_type: str) -> bool:
+        if match_type != "method_path":
+            return False
+
+        old_operation_id = (old_doc.get("doc_operationId") or "").strip()
+        new_operation_id = (new_doc.get("doc_operationId") or "").strip()
+        old_doc_name = (old_doc.get("doc_name") or "").strip()
+
+        if not old_operation_id or not new_operation_id:
+            return False
+        if old_operation_id == new_operation_id:
+            return False
+
+        # 兼容历史手工录入数据：旧文档没有独立 operationId 时，通常直接回填成 doc_name。
+        return old_operation_id == old_doc_name
+
+    @staticmethod
     def _flatten_params(params: List[dict], parent_path: str = "") -> Dict[str, dict]:
         result = {}
         for item in params or []:
             name = item.get("name", "")
+            if not name:
+                continue
             node_type = item.get("type", "string")
             current_path = name if not parent_path else f"{parent_path}.{name}"
             if node_type == "array":
@@ -836,6 +978,46 @@ class ApiScanService:
             children = item.get("children", [])
             if children:
                 result.update(ApiScanService._flatten_params(children, current_path))
+        return result
+
+    @staticmethod
+    def _normalize_doc_for_diff(doc: dict) -> dict:
+        # 扫描来源和前端树控件会混入展示字段；diff 只保留接口契约本身。
+        ignored_keys = {"folder_name", "match_key"}
+        normalized = {
+            key: value for key, value in (doc or {}).items()
+            if key not in ignored_keys
+        }
+        normalized["doc_req_content_type"] = ApiScanService._normalize_content_type(
+            normalized.get("doc_req_content_type"), "json"
+        )
+        normalized["doc_res_content_type"] = ApiScanService._normalize_content_type(
+            normalized.get("doc_res_content_type"), "json"
+        )
+        normalized["doc_req_params"] = ApiScanService._normalize_param_tree(
+            normalized.get("doc_req_params", [])
+        )
+        normalized["doc_res_params"] = ApiScanService._normalize_param_tree(
+            normalized.get("doc_res_params", [])
+        )
+        return normalized
+
+    @staticmethod
+    def _normalize_param_tree(params: List[dict]) -> List[dict]:
+        result = []
+        for item in params or []:
+            if not isinstance(item, dict) or not item.get("name"):
+                continue
+            node = {
+                "name": item.get("name", ""),
+                "type": item.get("type") or "string",
+                "desc": item.get("desc") or "",
+                "required": bool(item.get("required", item.get("status", False)))
+            }
+            children = ApiScanService._normalize_param_tree(item.get("children", []))
+            if children:
+                node["children"] = children
+            result.append(node)
         return result
 
     @staticmethod

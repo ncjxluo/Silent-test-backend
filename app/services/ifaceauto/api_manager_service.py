@@ -20,9 +20,20 @@ import re
 class ApiManagerService:
     @staticmethod
     def normalize_content_type(content_type: Optional[str], default: str = "json") -> str:
-        normalized = (content_type or "").strip()
+        normalized = (content_type or "").strip().lower()
         if not normalized or normalized == "*/*":
             return default
+        media_type = normalized.split(";", 1)[0].strip()
+        if media_type == "application/json" or media_type.endswith("+json"):
+            return "json"
+        if media_type == "multipart/form-data":
+            return "form_data"
+        if media_type == "text/plain":
+            return "text"
+        if media_type == "application/octet-stream":
+            return "binary"
+        if media_type in HttpContentTypeEnum.__members__:
+            return media_type
         if normalized in HttpContentTypeEnum.__members__:
             return normalized
         return default
@@ -159,10 +170,11 @@ class ApiManagerService:
 
     @staticmethod
     async def manage_api(project_key: str, branch_key: str, folder_key: str, doc_key: str, doc_name:str,
-                         doc_method: str, doc_path: str, doc_desc: str,
+                         doc_operationId: Optional[str], doc_method: str, doc_path: str, doc_desc: str,
                          apiParams: List, apiParamsFdata:List, apiParamsJson: List,
                          debug_json_params: str, req_content_type: str, res_content_type: str,
-                         apiResResult:List, version:str, author:str):
+                         apiResResult:List, version:str, author:str,
+                         doc_req_required: Optional[List] = None):
         req_content_type = ApiManagerService.normalize_content_type(req_content_type)
         res_content_type = ApiManagerService.normalize_content_type(res_content_type)
 
@@ -175,21 +187,84 @@ class ApiManagerService:
                 params = apiParamsFdata
             else:
                 params = None
+        if doc_req_required is None:
+            # 老入口没有显式必填列表时，从参数树的状态字段兜底生成，避免保存后丢失必填信息。
+            doc_req_required = [
+                item.get("name") for item in (params or [])
+                if item.get("name") and (item.get("status") is True or item.get("required") is True)
+            ]
+        existing_doc = await ApiManagerDao.get_api_doc_by_key(doc_key)
+        operation_id = (
+            (doc_operationId or "").strip()
+            or (existing_doc.doc_operationId if existing_doc and existing_doc.doc_operationId else "").strip()
+            or doc_name
+        )
         swagger_yml = ApiManagerService.build_swagger_yaml(
-            doc_name,doc_method,doc_path,doc_desc,params,req_content_type,res_content_type,apiResResult,
+            doc_name, operation_id, doc_method, doc_path, doc_desc, params, req_content_type, res_content_type, apiResResult,
             version, author
         )
         print(f"最后一步生成值:{swagger_yml}")
         res = await ApiManagerDao.manage_api(
-            project_key, folder_key, branch_key, doc_key, doc_name, doc_path, doc_method,
+            project_key, folder_key, branch_key, doc_key, doc_name, operation_id, doc_path, doc_method,
             req_content_type, json.dumps(params,ensure_ascii=False), res_content_type, json.dumps(apiResResult,ensure_ascii=False),
-            doc_desc, swagger_yml, debug_json_params
+            doc_desc, swagger_yml, debug_json_params, json.dumps(doc_req_required, ensure_ascii=False)
         )
         return res
 
+    @staticmethod
+    def _build_request_body_properties(params: Optional[List[Dict[str, Any]]]) -> tuple[Dict[str, Any], List[str]]:
+        """
+        将请求参数树递归转换为 OpenAPI properties。
+        这里要保留 children 的层级，否则扫描导入的 object/array 结构保存后会在执行端丢失。
+        """
+        properties: Dict[str, Any] = {}
+        required: List[str] = []
+        for param in params or []:
+            prop_name = (param.get('name') or '').strip()
+            if not prop_name:
+                continue
+            properties[prop_name] = ApiManagerService._build_request_body_schema(param)
+            if param.get('status') is True or param.get('required') is True:
+                required.append(prop_name)
+        return properties, required
 
     @staticmethod
-    def build_swagger_yaml(doc_name:str, doc_method:str, doc_path:str, doc_desc:str, req_params:List,
+    def _build_request_body_schema(param: Dict[str, Any]) -> Dict[str, Any]:
+        param_type = (param.get('type') or '').strip()
+        schema: Dict[str, Any] = {}
+        if param_type:
+            schema["type"] = param_type
+        desc = param.get('desc', '')
+        if desc:
+            schema["description"] = desc
+
+        normalized_example = normalize_example(param.get('example'), param_type)
+        if normalized_example not in (None, ''):
+            schema["example"] = normalized_example
+
+        children = param.get('children') if isinstance(param.get('children'), list) else []
+        if param_type == 'object':
+            child_properties, child_required = ApiManagerService._build_request_body_properties(children)
+            schema["type"] = "object"
+            schema["properties"] = child_properties
+            if child_required:
+                schema["required"] = child_required
+        elif param_type == 'array':
+            schema["type"] = "array"
+            if children:
+                child_properties, child_required = ApiManagerService._build_request_body_properties(children)
+                items_schema: Dict[str, Any] = {
+                    "type": "object",
+                    "properties": child_properties
+                }
+                if child_required:
+                    items_schema["required"] = child_required
+                schema["items"] = items_schema
+        return schema
+
+
+    @staticmethod
+    def build_swagger_yaml(doc_name:str, doc_operationId:str, doc_method:str, doc_path:str, doc_desc:str, req_params:List,
                            req_content_type:str, res_content_type:str, res_result_params:List,
                            version:str, author:str):
         """
@@ -225,23 +300,8 @@ class ApiManagerService:
                     # "example": param.get('example')
                 })
         request_body = None
-        if doc_method == 'post' and req_params is not None:
-            properties = {}
-            required = []
-            for param in req_params:
-                prop_name = param.get('name')
-                if param.get('type') == "":
-                    prop_type = {}
-                else:
-                    prop_type = param.get('type')
-                properties[prop_name] = {
-                    "type": prop_type,
-                    "description": param.get('desc', ''),
-                    "example": normalize_example(param.get('example'), param.get('type'))
-                    # "example": param.get('example')
-                }
-                if param.get('status') is True:  # 你数据中用 status 表示必填
-                    required.append(prop_name)
+        if doc_method not in ['get', 'delete', 'head'] and req_params is not None:
+            properties, required = ApiManagerService._build_request_body_properties(req_params)
             request_body = {
                 "content": {
                     HttpContentTypeEnum[req_content_type].swagger: {
@@ -281,7 +341,7 @@ class ApiManagerService:
             "paths": {
                 doc_path: {
                     doc_method: {
-                        "operationId": doc_name,
+                        "operationId": doc_operationId,
                         "summary": doc_desc,
                         "description": doc_desc,
                     }
@@ -323,4 +383,7 @@ class ApiManagerService:
         data = await ApiManagerDao.del_api(doc_key)
         return data
 
-
+    @staticmethod
+    async def copy_api(project_key: str, branch_key: str, doc_key: str):
+        data = await ApiManagerDao.copy_api(project_key, branch_key, doc_key)
+        return data

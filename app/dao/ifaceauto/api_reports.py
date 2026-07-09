@@ -10,6 +10,7 @@ from app.models.str_test_suite import StrTestSuite
 from app.models.str_test_plan import StrTestPlan
 from app.models.str_test_case import StrTestCase
 from app.models.str_test_case_step import StrTestCaseStep
+from app.models.str_api_analysis_case_result import StrApiAnalysisCaseResult
 from sqlmodel import select, and_, desc, func, text, distinct, cast, DECIMAL, case, update
 from app.utils.my_util import is_empty
 from datetime import datetime
@@ -58,7 +59,7 @@ class ApiReportsDao:
                         `str_test_suite` as a 
                     LEFT JOIN 
                         str_test_plan as b on a.suite_key = b.suite_key
-                    WHERE a.type = 'api'
+                    WHERE a.type = 'api' AND COALESCE(a.suite_type, 'report') = 'report'
                     GROUP BY a.suite_key, a.suite_name, a.status, a.created_at 
                     ORDER BY a.created_at DESC
                 """
@@ -275,6 +276,7 @@ class ApiReportsDao:
             e_time: float = None,
             fuzzy_search: str = None,
             case_status: str = None,  # "1" 或 "0" 或 None
+            case_key: str = None,
     ) -> tuple[List[str], int]:
         must = [
             {"term": {"suite_key": suite_key}},
@@ -288,6 +290,9 @@ class ApiReportsDao:
 
         if not is_empty(fuzzy_search):
             must.append({"match": {"real_response": str(fuzzy_search).strip()}})
+
+        if not is_empty(case_key):
+            must.append({"wildcard": {"case_key": f"*{str(case_key).strip()}*"}})
 
         if (s_time and str(s_time).strip()) and (e_time and str(e_time).strip()):
             try:
@@ -369,14 +374,51 @@ class ApiReportsDao:
         return detail_resp
 
     @staticmethod
-    async def get_case_datas(case_keys: List[str]):
+    async def get_case_datas(suite_key: str, plan_key: str, case_keys: List[str]):
         async with async_session() as session:
             case_map = {}
             if case_keys:
-                result = await session.execute(
-                    select(StrTestCase).where(StrTestCase.case_key.in_(case_keys))
+                latest_result_subquery = (
+                    select(
+                        StrApiAnalysisCaseResult.case_key.label("case_key"),
+                        func.max(StrApiAnalysisCaseResult.id).label("max_id"),
+                    )
+                    .where(
+                        and_(
+                            StrApiAnalysisCaseResult.case_key.in_(case_keys),
+                            StrApiAnalysisCaseResult.suite_key == suite_key,
+                            StrApiAnalysisCaseResult.plan_key == plan_key,
+                        )
+                    )
+                    .group_by(StrApiAnalysisCaseResult.case_key)
+                    .subquery()
                 )
-                for row in result.scalars():
+                result = await session.execute(
+                    select(
+                        StrTestCase,
+                        StrApiAnalysisCaseResult.analysis_status,
+                        StrApiAnalysisCaseResult.failure_category,
+                        StrApiAnalysisCaseResult.summary,
+                    )
+                    .where(
+                        and_(
+                            StrTestCase.case_key.in_(case_keys),
+                            StrTestCase.suite_key == suite_key,
+                            StrTestCase.plan_key == plan_key,
+                        )
+                    )
+                    .join(
+                        latest_result_subquery,
+                        latest_result_subquery.c.case_key == StrTestCase.case_key,
+                        isouter=True,
+                    )
+                    .join(
+                        StrApiAnalysisCaseResult,
+                        StrApiAnalysisCaseResult.id == latest_result_subquery.c.max_id,
+                        isouter=True,
+                    )
+                )
+                for row, ai_status, ai_category, ai_summary in result.all():
                     case_map[row.case_key] = {
                         "suite_key": row.suite_key,
                         "plan_key": row.plan_key,
@@ -384,6 +426,9 @@ class ApiReportsDao:
                         "remarks": row.remarks,
                         "created_at": row.created_at,
                         "updated_at": row.updated_at,
+                        "ai_analysis_status": ai_status,
+                        "ai_failure_category": ai_category,
+                        "ai_summary": ai_summary,
                     }
         return case_map
 

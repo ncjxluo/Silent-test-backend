@@ -7,11 +7,11 @@
 from fastapi import APIRouter
 from app.api.v1 import auth
 from app.api.v1.dashboard import dashboard
-from app.api.v1.ifaceauto import api_reports, api_manager, api_testcase, api_scan, api_case_template
+from app.api.v1.ifaceauto import api_reports, api_manager, api_testcase, api_scan, api_case_template, api_analysis, api_record
 from app.api.v1.agent import agent
 from app.api.v1.systems import users,depts,roles,menus,sys,llm,zentaosuers
 from app.api.v1.message_center import message_channel
-from app.api.v1.host_management import server_setting, web_sockets
+from app.api.v1.host_management import server_setting, web_sockets, remote_file
 from app.api.v1.deployment import app_config,deploy_strategy,deploy_task
 from app.api.v1.test_resource import task_center, funct_testcase
 from app.api.v1.ai import ai_chat
@@ -29,6 +29,8 @@ api_router.include_router(api_manager.router, prefix="/api_manager", tags=["api_
 api_router.include_router(api_testcase.router, prefix="/api_testcase", tags=["api_testcase"])
 api_router.include_router(api_scan.router, prefix="/api_scan", tags=["api_scan"])
 api_router.include_router(api_case_template.router, prefix="/api_case_template", tags=["api_case_template"])
+api_router.include_router(api_analysis.router, prefix="/api_analysis", tags=["api_analysis"])
+api_router.include_router(api_record.router, prefix="/api_record", tags=["api_record"])
 api_router.include_router(agent.router, prefix="/agent", tags=["agent"])
 api_router.include_router(users.router, prefix="/systems", tags=["systems"])
 api_router.include_router(depts.router, prefix="/systems", tags=["systems"])
@@ -39,6 +41,7 @@ api_router.include_router(sys.router, prefix="/systems", tags=["systems"])
 api_router.include_router(zentaosuers.router, prefix="/systems", tags=["systems"])
 api_router.include_router(message_channel.router, prefix="/message_center", tags=["message_center"])
 api_router.include_router(server_setting.router, prefix="/server_setting", tags=["server_setting"])
+api_router.include_router(remote_file.router, prefix="/remote_file", tags=["remote_file"])
 api_router.include_router(web_sockets.router, prefix="/ws", tags=["ws"])
 api_router.include_router(app_config.router, prefix="/app_config", tags=["app_config"])
 api_router.include_router(deploy_strategy.router, prefix="/deploy_strategy", tags=["deploy_strategy"])

@@ -17,6 +17,38 @@ from app.models.str_api_env import StrApiEnv
 from app.utils.my_util import is_empty
 
 class ApiManagerDao:
+    @staticmethod
+    async def get_api_doc_by_key(doc_key: str):
+        async with async_session() as session:
+            query = select(StrApiDocument).where(
+                and_(
+                    StrApiDocument.doc_key == doc_key,
+                    StrApiDocument.is_delete == 0,
+                )
+            )
+            return (await session.execute(query)).scalar_one_or_none()
+
+    @staticmethod
+    async def _build_copy_name(session, project_key: str, branch_key: str, source_name: str) -> str:
+        base_name = f"{(source_name or '新建接口').strip()}_copy"
+        candidate = base_name
+        suffix = 2
+
+        while True:
+            exists_query = select(func.count()).select_from(StrApiDocument).where(
+                and_(
+                    StrApiDocument.project_key == project_key,
+                    StrApiDocument.branch_key == branch_key,
+                    StrApiDocument.is_delete == 0,
+                    StrApiDocument.doc_name == candidate,
+                )
+            )
+            exists = (await session.execute(exists_query)).one()[0]
+            if not exists:
+                return candidate
+            candidate = f"{base_name}_{suffix}"
+            suffix += 1
+
 
     @staticmethod
     async def add_api_project(project_key:str, project_name: str, project_desc: str, user_key: str) -> dict:
@@ -430,9 +462,11 @@ class ApiManagerDao:
 
     @staticmethod
     async def manage_api(project_key:str, folder_key:str, branch_key:str, doc_key:str, doc_name:str,
+                         doc_operationId:str,
                          doc_path:str, doc_method:str, doc_req_content_type:str,
                          doc_req_params:str, doc_res_content_type:str,
-                         doc_res_params:str, doc_desc:str, doc_content:str, doc_debug_json:str) -> dict:
+                         doc_res_params:str, doc_desc:str, doc_content:str, doc_debug_json:str,
+                         doc_req_required:str = "[]") -> dict:
         """
         编辑api接口描述文档
         :param doc_key:
@@ -465,10 +499,10 @@ class ApiManagerDao:
                     doc_name=doc_name,
                     doc_path=doc_path,
                     doc_method=doc_method,
-                    doc_operationId=doc_name,
+                    doc_operationId=doc_operationId,
                     doc_req_content_type=doc_req_content_type,
                     doc_req_params=doc_req_params,
-                    doc_req_required='',
+                    doc_req_required=doc_req_required,
                     doc_res_status="200",
                     doc_res_content_type=doc_res_content_type,
                     doc_res_params=doc_res_params,
@@ -496,6 +530,61 @@ class ApiManagerDao:
             return {"msg": "删除成功"}
         except Exception as e:
             return {"msg": "删除失败"}
+
+    @staticmethod
+    async def copy_api(project_key: str, branch_key: str, doc_key: str) -> dict:
+        try:
+            async with async_session() as session:
+                source_query = select(StrApiDocument).where(
+                    and_(
+                        StrApiDocument.project_key == project_key,
+                        StrApiDocument.branch_key == branch_key,
+                        StrApiDocument.doc_key == doc_key,
+                        StrApiDocument.is_delete == 0,
+                    )
+                )
+                source_doc = (await session.execute(source_query)).scalar_one_or_none()
+                if not source_doc:
+                    return {"msg": "接口不存在"}
+
+                new_doc_name = await ApiManagerDao._build_copy_name(
+                    session,
+                    project_key,
+                    branch_key,
+                    source_doc.doc_name,
+                )
+                new_doc_key = str(uuid.uuid4())
+
+                copied_doc = StrApiDocument(
+                    doc_key=new_doc_key,
+                    project_key=source_doc.project_key,
+                    folder_key=source_doc.folder_key,
+                    branch_key=source_doc.branch_key,
+                    doc_name=new_doc_name,
+                    doc_transfer_protocol=source_doc.doc_transfer_protocol,
+                    doc_ip=source_doc.doc_ip,
+                    doc_port=source_doc.doc_port,
+                    doc_path=source_doc.doc_path,
+                    doc_method=source_doc.doc_method,
+                    doc_operationId=new_doc_name,
+                    doc_req_content_type=source_doc.doc_req_content_type,
+                    doc_req_params=source_doc.doc_req_params,
+                    doc_req_required=source_doc.doc_req_required,
+                    doc_res_status=source_doc.doc_res_status,
+                    doc_res_content_type=source_doc.doc_res_content_type,
+                    doc_res_params=source_doc.doc_res_params,
+                    doc_res_required=source_doc.doc_res_required,
+                    doc_order=source_doc.doc_order,
+                    doc_desc=source_doc.doc_desc,
+                    doc_content=source_doc.doc_content,
+                    doc_debug_json=source_doc.doc_debug_json,
+                )
+                session.add(copied_doc)
+                await session.commit()
+            return {"msg": "复制成功", "doc_key": new_doc_key, "doc_name": new_doc_name}
+        except Exception as e:
+            print(e)
+            return {"msg": "复制失败"}
 
     @staticmethod
     async def get_api_yml(p_key:str, b_key:str, o_id:str):
