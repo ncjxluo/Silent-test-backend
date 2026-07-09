@@ -15,15 +15,38 @@ from app.models.str_api_case_branch import StrApiCaseBranch
 from app.models.str_api_case_folder import StrApiCaseFolder
 from app.models.str_api_test_case import StrApiTestCase
 from app.models.str_api_component import StrApiComponent
+from app.models.str_api_node import StrApiAgent
 from app.models.str_api_project import StrApiProject
 from app.models.str_api_branch import StrApiBranch
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.str_api_case_ref import StrApiCaseRef
+from app.models.str_test_suite import StrTestSuite
 from app.dao.ifaceauto.api_case_template_dao import ApiCaseTemplateDao
 from app.utils.my_util import is_empty
 from app.utils.extract_smeter_element import ExtractSmeterElement
 
 class ApiTestCaserDao:
+
+    @staticmethod
+    async def get_debug_log_context(suite_key: str) -> Optional[Dict[str, Any]]:
+        async with async_session() as session:
+            query = (
+                select(
+                    StrTestSuite.suite_key,
+                    StrTestSuite.suite_agent_key,
+                    StrApiAgent.agent_name,
+                    StrApiAgent.ssh_host,
+                    StrApiAgent.ssh_port,
+                    StrApiAgent.ssh_username,
+                    StrApiAgent.ssh_password,
+                    StrApiAgent.log_dir,
+                )
+                .join(StrApiAgent, StrTestSuite.suite_agent_key == StrApiAgent.agent_key)
+                .where(StrTestSuite.suite_key == suite_key)
+            )
+            result = await session.execute(query)
+            row = result.mappings().first()
+        return dict(row) if row else None
 
     @staticmethod
     async def delete_case_ref(session: AsyncSession, case_project_key:str, case_branch_key:str, case_key: str):

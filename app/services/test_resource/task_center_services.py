@@ -8,7 +8,7 @@ from app.dao.test_resource.task_center_dao import TaskCenterDao
 import uuid
 from typing import List
 from itertools import groupby
-from datetime import datetime
+from datetime import datetime, timedelta
 import re
 
 from app.dao.systems.zentaousers_dao import ZentaoUserDao
@@ -17,6 +17,25 @@ from app.utils.send_message import send_mes
 from app.utils.zentao_client import ZentaoClient
 
 class TaskCenterService:
+    @staticmethod
+    def _calculate_weekday_duration_days(start_at: datetime, end_at: datetime) -> float:
+        """按时间片累计周一到周五时长，避免通过整段减法重复扣除周末。"""
+        if not start_at or not end_at or end_at <= start_at:
+            return 0.0
+
+        total_seconds = 0.0
+        cursor = start_at
+        while cursor < end_at:
+            next_day_start = datetime.combine(
+                (cursor + timedelta(days=1)).date(),
+                datetime.min.time()
+            )
+            segment_end = min(end_at, next_day_start)
+            if cursor.weekday() < 5:
+                total_seconds += (segment_end - cursor).total_seconds()
+            cursor = segment_end
+
+        return round(total_seconds / 86400, 1)
 
     @staticmethod
     async def add_kanban_temp(board_name:str, kanban_columns:List, board_description:str) -> dict:
@@ -239,17 +258,13 @@ class TaskCenterService:
             entered_at = row.entered_at
             left_at = row.left_at
             end_at = left_at if left_at else now
-            duration_seconds = (end_at - entered_at).total_seconds()
-            duration_days = round(duration_seconds / 86400, 1)
+            duration_days = TaskCenterService._calculate_weekday_duration_days(entered_at, end_at)
             ratio = float(row.time_ratio) if row.time_ratio else 0
             expect_day = float(row.expect_day) if row.expect_day else 0
             allocated = round(expect_day * ratio, 1) if (ratio and expect_day) else 0
             is_overtime = allocated > 0 and duration_days > allocated
             is_current = left_at is None
-            if is_current:
-                total_elapsed += duration_days
-            else:
-                total_elapsed += duration_days
+            total_elapsed += duration_days
             total_allocated += allocated
             logs.append({
                 "column_key": row.column_key,

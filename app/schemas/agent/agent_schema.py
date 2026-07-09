@@ -20,6 +20,11 @@ class AgentItem(BaseResponseModel):
     agent_cpu: Optional[str]
     agent_memory: Optional[str]
     agent_io: Optional[str]
+    ssh_host: Optional[str]
+    ssh_port: Optional[int]
+    ssh_username: Optional[str]
+    ssh_password: Optional[str]
+    log_dir: Optional[str]
     created_at: datetime
     updated_at: datetime
 

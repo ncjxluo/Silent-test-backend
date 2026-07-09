@@ -20,6 +20,7 @@ class DeployStrategyRequest(BaseModel):
     deployment_config_content: str
     message_config: str
     deploy_cmd: str
+    disable_wechat_notify: bool = False
 
 class DeployLogItem(BaseModel):
 

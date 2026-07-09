@@ -163,8 +163,9 @@ class DeployTaskService:
         )
 
     @staticmethod
-    def can_send_message(message_config: dict, timings: list) -> bool:
+    def can_send_message(message_config: dict, timings: list, disable_wechat_notify: bool = False) -> bool:
         return (
+            not disable_wechat_notify and
             message_config.get("timing_sending") in timings and
             message_config.get("is_enable") == 1 and
             not is_empty(message_config.get("mes_url"))
@@ -174,7 +175,8 @@ class DeployTaskService:
     @staticmethod
     async def create_deploy_task(strategy_key: str,strategy_name: str,process_mode: str,app_product_line: str,
         virtual_key: str,virtual_name: str,app_config: List,deployment_path: str,deployment_config_content: dict,
-        message_config: dict, deploy_tool_internal_path:str, current_user_key:str, deploy_cmd:str) -> dict:
+        message_config: dict, deploy_tool_internal_path:str, current_user_key:str, deploy_cmd:str,
+        disable_wechat_notify: bool = False) -> dict:
         """
         部署前的准备工作
         :param strategy_key:
@@ -227,7 +229,8 @@ class DeployTaskService:
                 deploy_tasks,
                 app_product_line,
                 virtual_name,
-                deploy_cmd
+                deploy_cmd,
+                disable_wechat_notify
             ))
             return {"msg": "部署开始", "task_id": task_id}
         except Exception as e:
@@ -237,7 +240,8 @@ class DeployTaskService:
 
     @staticmethod
     async def exec_deploy_task(task_id:str, process_mode: str, deployment_path: str, deployment_config_content: dict, deploy_tool_internal_path: str,
-                               virtual_machine: dict, message_config: dict, apps: list, app_product_line:str, virtual_name:str, deploy_cmd:str):
+                               virtual_machine: dict, message_config: dict, apps: list, app_product_line:str, virtual_name:str,
+                               deploy_cmd:str, disable_wechat_notify: bool = False):
         """
         开始部署
         :param task_id: 任务编号
@@ -256,7 +260,9 @@ class DeployTaskService:
         ssh_client = None
         try:
 
-            if DeployTaskService.can_send_message(message_config, ["部署前", "部署前后"]):
+            if disable_wechat_notify:
+                await StrLogDao.append_deploy_task_log(task_id, "3", "本次执行已临时关闭微信通知", "running")
+            if DeployTaskService.can_send_message(message_config, ["部署前", "部署前后"], disable_wechat_notify):
                 await StrLogDao.append_deploy_task_log(task_id, "3", "正在发送部署前通知", "running")
                 send_content = DeployTaskService.build_params_dict(message_config.get("before_content"),apps,app_product_line,virtual_name)
                 print(f"部署前发送的内容（验证）:{send_content}")
@@ -283,7 +289,7 @@ EOF"""
                 print("最终的命令执行了")
                 await StrLogDao.append_deploy_task_log(task_id, "96", "正在执行部署后命令", "running")
                 await ssh_client.run(deploy_cmd)
-            if DeployTaskService.can_send_message(message_config, ["部署后", "部署前后"]):
+            if DeployTaskService.can_send_message(message_config, ["部署后", "部署前后"], disable_wechat_notify):
                 await StrLogDao.append_deploy_task_log(task_id, "98", "正在发送部署后通知", "running")
                 send_content = DeployTaskService.build_params_dict(message_config.get("end_content"), apps, app_product_line, virtual_name)
                 print(f"部署后发送的内容（验证）:{send_content}")

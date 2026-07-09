@@ -5,6 +5,7 @@
 # @Description :
 
 import json
+import os
 from http.client import responses
 from exceptiongroup import catch
 from sqlalchemy import false
@@ -263,6 +264,30 @@ class ApiTestCaseService:
             "case_key": case_key,
             "case_name": records[0].case_name,
             "histories": histories,
+        }
+
+    @staticmethod
+    async def get_debug_log_context(suite_key: str, plan_key: str):
+        context = await ApiTestCaserDao.get_debug_log_context(suite_key)
+        if context is None:
+            raise ValueError("未找到对应测试任务")
+        if is_empty(context.get("suite_agent_key")):
+            raise ValueError("该任务未绑定执行节点")
+
+        missing_fields = []
+        for field in ["ssh_host", "ssh_username", "ssh_password", "log_dir"]:
+            if is_empty(context.get(field)):
+                missing_fields.append(field)
+        if missing_fields:
+            raise ValueError(f"该节点未配置日志查看所需信息: {', '.join(missing_fields)}")
+
+        log_dir = str(context.get("log_dir")).rstrip("/")
+        log_file = os.path.join(log_dir, f"{suite_key}_{plan_key}.log")
+        return {
+            **context,
+            "plan_key": plan_key,
+            "ssh_port": context.get("ssh_port") or 22,
+            "log_file": log_file,
         }
 
     @staticmethod

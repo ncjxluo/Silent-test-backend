@@ -4,9 +4,13 @@
 # @File    : api_testcase.py
 # @Description :
 
-from fastapi import APIRouter, Depends
+import asyncio
+import shlex
+
+from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
 from typing import List
 from app.core.dependencies import get_current_user
+from app.core.security import verify_token
 from app.schemas.base import ApiResponse
 from app.schemas.ifaceauto.api_testcase_schema import (
     AddApiCaseProjectRequest,
@@ -31,6 +35,7 @@ from app.schemas.ifaceauto.api_testcase_schema import (
     FoldersResponse
 )
 from app.services.ifaceauto.api_testcase_service import ApiTestCaseService
+from app.utils.ssh_async_utils import SSHSession
 
 router = APIRouter()
 
@@ -164,3 +169,83 @@ async def send_case_task(obj:TaskTestCaseRequest, current_user_key: str = Depend
 async def del_api_testcase(obj:DelTestCaseRequest, current_user_key: str = Depends(get_current_user)):
     res = await ApiTestCaseService.del_api_testcase(obj.case_project_key, obj.case_branch_key, obj.case_key)
     return ApiResponse(data=res) # type: ignore
+
+
+@router.websocket("/ws_debug_log")
+async def ws_debug_log(ws: WebSocket):
+    await ws.accept()
+    ssh_session = None
+    try:
+        token = ws.query_params.get("token")
+        suite_key = ws.query_params.get("suite_key")
+        plan_key = ws.query_params.get("plan_key")
+
+        if not token:
+            await ws.send_json({"type": "error", "content": "缺少登录令牌"})
+            return
+        verify_token(token)
+
+        if not suite_key or not plan_key:
+            await ws.send_json({"type": "error", "content": "缺少suite_key或plan_key"})
+            return
+
+        context = await ApiTestCaseService.get_debug_log_context(suite_key, plan_key)
+        log_file = context["log_file"]
+        quoted_log_file = shlex.quote(log_file)
+
+        await ws.send_json({"type": "init", "content": "开始连接执行节点..."})
+
+        ssh_session = SSHSession(
+            context["ssh_host"],
+            int(context.get("ssh_port") or 22),
+            context["ssh_username"],
+            context["ssh_password"],
+        )
+
+        check_result = await ssh_session.run_cmd(
+            f"test -f {quoted_log_file} && printf '__EXISTS__' || printf '__MISSING__'"
+        )
+        if not check_result.get("status"):
+            await ws.send_json({"type": "error", "content": "连接执行节点失败"})
+            return
+        if "__MISSING__" in str(check_result.get("stdout", "")):
+            await ws.send_json({"type": "status", "content": "日志文件尚未生成，正在等待新日志..."})
+
+        await ssh_session.connect(rows=24, cols=120)
+        await ssh_session.write(f"tail -n 200 -F --retry {quoted_log_file} 2>&1\n")
+        await asyncio.gather(
+            _stream_debug_log_to_ws(ssh_session, ws),
+            _wait_for_ws_disconnect(ws),
+            return_exceptions=True
+        )
+    except WebSocketDisconnect:
+        pass
+    except Exception as e:
+        try:
+            await ws.send_json({"type": "error", "content": str(e)})
+        except Exception:
+            pass
+    finally:
+        if ssh_session is not None:
+            try:
+                await ssh_session.close()
+            except Exception:
+                pass
+        try:
+            await ws.close()
+        except Exception:
+            pass
+
+
+async def _stream_debug_log_to_ws(ssh_session: SSHSession, ws: WebSocket):
+    while True:
+        data = await ssh_session.read(4096)
+        if data:
+            await ws.send_json({"type": "log", "content": data})
+        else:
+            await asyncio.sleep(0.05)
+
+
+async def _wait_for_ws_disconnect(ws: WebSocket):
+    while True:
+        await ws.receive_text()
