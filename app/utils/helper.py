@@ -52,10 +52,4 @@ def get_storage_ai_path():
     ai_path = get_realpath("static/ai")
     return ai_path
 
-def get_storage_ui_report_path():
-    """
-    获取UI自动化报告附件目录
-    :return:
-    """
-    ui_report_path = get_realpath("static/ui_reports")
-    return ui_report_path
+
