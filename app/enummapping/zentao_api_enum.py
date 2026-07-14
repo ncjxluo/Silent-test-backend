@@ -28,6 +28,9 @@ class ZentaoApiEnum(Enum):
     # 编辑用例
     UPDATE_TEST_CASE = ("PUT", "/zentao/api.php/v1/testcases/{case_id}")
 
+    # 获取用例执行结果历史
+    GET_TEST_CASE_RESULTS = ("GET", "/zentao/api.php/v1/testcases/{case_id}/results")
+
     # 删除用例
     DELETE_TEST_CASE = ("DELETE", "/zentao/api.php/v1/testcases/{case_id}")
 

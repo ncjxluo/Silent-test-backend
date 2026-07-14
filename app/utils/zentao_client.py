@@ -118,10 +118,26 @@ class ZentaoClient:
                     headers=headers,
                     json=json_data
                 )
-            return {"status": "success", "message": "编辑用例成功"}
+            return json.loads(edit_case_response.text)
         except Exception as e:
             print(e)
             return {"status": "error", "message": "编辑用例失败"}
+
+    async def get_test_case_results(self, token, case_id):
+        """获取用例执行结果历史"""
+        try:
+            headers = {"Token": token}
+            api = ZentaoApiEnum.GET_TEST_CASE_RESULTS.value
+            url = f'{self.base_url}{api[1].format(case_id=case_id)}'
+            async with httpx.AsyncClient() as client:
+                response = await client.get(
+                    url=url,
+                    headers=headers
+                )
+            return json.loads(response.text)
+        except Exception as e:
+            print(e)
+            return {"status": "error", "results": None, "message": "获取用例执行结果失败"}
 
 
     async def create_bug(self, token, json_data):

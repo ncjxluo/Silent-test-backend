@@ -3,21 +3,132 @@
 # @Author  : lwc
 # @File    : funct_testcase.py
 # @Description :
-
+import json
 import uuid
+from datetime import datetime
 
 from app.core.db import async_session
 from sqlmodel import select,delete,update,and_,desc,func,or_,literal
 from typing import List
+from sqlalchemy.orm import aliased
 from app.utils.my_util import is_empty
 from app.models.str_funct_project import StrFunctProject
 from app.models.str_funct_branch import StrFunctBranch
 from app.models.str_funct_folder import StrFunctFolder
 from app.models.str_funct_case import StrFunctCase
+from app.models.str_funct_case_set import StrFunctCaseSet
+from app.models.str_funct_case_version import StrFunctCaseVersion
 from app.models.str_sys_user import StrSysUser
 
 
 class FunctTestCaseDao:
+    @staticmethod
+    def _apply_case_filters(query, creator_nickname_col, creator_username_col, creator_user_key_col,
+                            funct_case_name=None, quick_keyword=None, funct_case_status=None, funct_case_priority=None,
+                            creator=None, created_at_start=None, created_at_end=None):
+        conditions = []
+        if funct_case_name:
+            conditions.append(StrFunctCase.funct_case_name.like(f"%{funct_case_name}%"))
+        if quick_keyword:
+            conditions.append(or_(
+                StrFunctCase.funct_case_name.like(f"%{quick_keyword}%"),
+                StrFunctCase.funct_case_belong_to_story.like(f"%{quick_keyword}%"),
+            ))
+        if funct_case_status:
+            conditions.append(StrFunctCase.funct_case_status == funct_case_status)
+        if funct_case_priority not in (None, ""):
+            conditions.append(StrFunctCase.funct_case_priority == funct_case_priority)
+        if creator:
+            conditions.append(or_(
+                creator_nickname_col.like(f"%{creator}%"),
+                creator_username_col.like(f"%{creator}%"),
+                creator_user_key_col.like(f"%{creator}%"),
+            ))
+        if created_at_start:
+            conditions.append(StrFunctCase.created_at >= created_at_start)
+        if created_at_end:
+            conditions.append(StrFunctCase.created_at <= created_at_end)
+        if conditions:
+            query = query.where(and_(*conditions))
+        return query
+
+    @staticmethod
+    def _json_text(value) -> str:
+        if isinstance(value, str):
+            return value
+        return json.dumps(value or [], ensure_ascii=False)
+
+    @staticmethod
+    async def _get_or_create_manual_case_set(session, item: dict, user_key: str) -> str:
+        case_set_key = item.get("case_set_key")
+        if case_set_key:
+            return case_set_key
+
+        story_id = item.get("funct_case_belong_to_story") or None
+        query = select(StrFunctCaseSet).where(and_(
+            StrFunctCaseSet.funct_project_key == item.get("funct_project_key"),
+            StrFunctCaseSet.funct_branch_key == item.get("funct_branch_key"),
+            StrFunctCaseSet.funct_folder_key == item.get("funct_folder_key"),
+            StrFunctCaseSet.case_set_type == "manual",
+            StrFunctCaseSet.story_id == story_id,
+            StrFunctCaseSet.is_delete == 0,
+        ))
+        result = await session.execute(query)
+        case_set = result.scalars().first()
+        if case_set:
+            return case_set.case_set_key
+
+        case_set_key = str(uuid.uuid4())
+        case_set_title = item.get("case_set_title") or "手工用例集"
+        if story_id:
+            case_set_title = f"需求[{story_id}] {case_set_title}"
+        session.add(StrFunctCaseSet(
+            case_set_key=case_set_key,
+            funct_project_key=item.get("funct_project_key"),
+            funct_branch_key=item.get("funct_branch_key"),
+            funct_folder_key=item.get("funct_folder_key"),
+            case_set_type="manual",
+            story_id=story_id,
+            case_set_title=case_set_title,
+            case_set_status="drafting",
+            generation_mode="manual",
+            created_by=user_key,
+            updated_by=user_key,
+        ))
+        return case_set_key
+
+    @staticmethod
+    async def _next_version_no(session, funct_case_key: str) -> int:
+        query = select(func.max(StrFunctCaseVersion.version_no)).where(
+            StrFunctCaseVersion.funct_case_key == funct_case_key
+        )
+        result = await session.execute(query)
+        max_version = result.scalar()
+        return int(max_version or 0) + 1
+
+    @staticmethod
+    async def _add_case_version(session, case: StrFunctCase, user_key: str, version_type: str, change_reason: str):
+        version = StrFunctCaseVersion(
+            funct_case_key=case.funct_case_key,
+            case_set_key=case.case_set_key,
+            version_no=await FunctTestCaseDao._next_version_no(session, case.funct_case_key),
+            version_type=version_type,
+            funct_case_name=case.funct_case_name,
+            priority=case.funct_case_priority,
+            precondition=case.funct_case_precondition,
+            steps_json=case.funct_case_step,
+            status="final" if case.funct_case_status == "定稿" else "deprecated" if case.funct_case_status == "废弃" else "draft",
+            inherit_status=case.inherit_status,
+            zentao_case_id=case.latest_zentao_case_id,
+            source_zentao_case_id=case.source_zentao_case_id,
+            zentao_sync_status=case.zentao_sync_status,
+            source_case_version_key=case.source_case_version_key,
+            change_reason=change_reason,
+            created_by=user_key,
+        )
+        session.add(version)
+        await session.flush()
+        return version.case_version_key
 
     @staticmethod
     async def add_funct_case_project(funct_project_key: str, funct_project_name: str, funct_project_desc: str, is_default: int) -> dict:
@@ -145,28 +256,40 @@ class FunctTestCaseDao:
     async def add_funct_case(funct_cases_list: List[dict], user_key: str):
         try:
             async with async_session() as session:
-                case_list = []
                 for item in funct_cases_list:
+                    case_set_key = await FunctTestCaseDao._get_or_create_manual_case_set(session, item, user_key)
+                    latest_zentao_case_id = item.get("latest_zentao_case_id") or item.get("funct_case_to_zentao_case")
+                    if latest_zentao_case_id == "0":
+                        latest_zentao_case_id = None
                     case_temp = StrFunctCase(
                         funct_project_key=item.get("funct_project_key"),
                         funct_branch_key=item.get("funct_branch_key"),
                         funct_folder_key=item.get("funct_folder_key"),
-                        funct_case_key=item.get("funct_case_key"),
+                        case_set_key=case_set_key,
+                        funct_case_key=item.get("funct_case_key") or str(uuid.uuid4()),
                         funct_case_name=item.get("funct_case_name"),
                         funct_case_priority=item.get("funct_case_priority"),
                         funct_case_precondition=item.get("funct_case_precondition"),
-                        funct_case_step=item.get("funct_case_step"),
+                        funct_case_step=FunctTestCaseDao._json_text(item.get("funct_case_step")),
                         funct_case_status=item.get("funct_case_status"),
                         funct_case_belong_to_product=item.get("funct_case_belong_to_product"),
                         funct_case_belong_to_story=item.get("funct_case_belong_to_story"),
-                        funct_case_source_demand=item.get("funct_case_source_demand"),
-                        funct_case_source_ai=item.get("funct_case_source_ai"),
-                        funct_case_source_xmind=item.get("funct_case_source_xmind"),
-                        funct_case_to_zentao_case=item.get("funct_case_to_zentao_case"),
+                        inherit_status=item.get("inherit_status") or "own",
+                        latest_zentao_case_id=latest_zentao_case_id,
+                        zentao_sync_status="已同步" if latest_zentao_case_id else ("继承待同步" if (item.get("inherit_status") or "own") == "inherited" else "未同步"),
                         user_key=user_key,
+                        updated_by=user_key,
                     )
-                    case_list.append(case_temp)
-                session.add_all(case_list)
+                    session.add(case_temp)
+                    await session.flush()
+                    version_key = await FunctTestCaseDao._add_case_version(
+                        session,
+                        case_temp,
+                        user_key,
+                        item.get("version_type") or "manual_create",
+                        item.get("change_reason") or "新增用例",
+                    )
+                    case_temp.current_version_key = version_key
                 await session.commit()
             return {"msg": "新增成功"}
         except Exception as e:
@@ -174,18 +297,34 @@ class FunctTestCaseDao:
             return {"msg": "新增失败"}
 
     @staticmethod
-    async def del_funct_case(funct_project_key: str, funct_branch_key: str, funct_folder_key: str, funct_case_key: str):
+    async def del_funct_case(funct_project_key: str, funct_branch_key: str, funct_folder_key: str, funct_case_key: str, user_key: str):
         try:
             async with async_session() as session:
-                d_sql = update(
-                    StrFunctCase
-                ).where(and_(
+                query = select(StrFunctCase).where(and_(
                     StrFunctCase.funct_project_key == funct_project_key,
                     StrFunctCase.funct_branch_key == funct_branch_key,
                     StrFunctCase.funct_folder_key == funct_folder_key,
-                    StrFunctCase.funct_case_key == funct_case_key
-                )).values(is_delete=1)
-                await session.execute(d_sql)
+                    StrFunctCase.funct_case_key == funct_case_key,
+                    StrFunctCase.is_delete == 0,
+                ))
+                result = await session.execute(query)
+                case = result.scalars().first()
+                if not case:
+                    return {"msg": "删除失败"}
+                case.funct_case_status = "废弃"
+                case.deprecated_reason = "页面标记废弃"
+                case.deprecated_at = datetime.now()
+                case.deprecated_by = user_key
+                case.updated_by = user_key
+                case.updated_at = datetime.now()
+                version_key = await FunctTestCaseDao._add_case_version(
+                    session,
+                    case,
+                    user_key,
+                    "deprecated",
+                    "页面标记废弃",
+                )
+                case.current_version_key = version_key
                 await session.commit()
             return {"msg": "删除成功"}
         except Exception as e:
@@ -195,66 +334,143 @@ class FunctTestCaseDao:
     async def edit_funct_case(funct_case: dict, user_key: str):
         try:
             async with async_session() as session:
-                u_sql = update(
-                    StrFunctCase
-                ).where(
+                query = select(StrFunctCase).where(
                     and_(
-                        StrFunctCase.funct_project_key==funct_case.get("funct_project_key"),
-                        StrFunctCase.funct_branch_key==funct_case.get("funct_branch_key"),
-                        StrFunctCase.funct_folder_key==funct_case.get("funct_folder_key"),
-                        StrFunctCase.funct_case_key==funct_case.get("funct_case_key")
+                        StrFunctCase.funct_case_key == funct_case.get("funct_case_key"),
+                        StrFunctCase.is_delete == 0,
                     )
-                ).values(
-                    funct_case_priority=funct_case.get("funct_case_priority"),
-                    funct_case_precondition=funct_case.get("funct_case_precondition"),
-                    funct_case_step=funct_case.get("funct_case_step"),
-                    funct_case_status=funct_case.get("funct_case_status"),
-                    funct_case_belong_to_product=funct_case.get("funct_case_belong_to_product"),
-                    funct_case_belong_to_story=funct_case.get("funct_case_belong_to_story"),
-                    funct_case_source_demand=funct_case.get("funct_case_source_demand"),
-                    funct_case_source_ai=funct_case.get("funct_case_source_ai"),
-                    funct_case_source_xmind=funct_case.get("funct_case_source_xmind"),
-                    funct_case_to_zentao_case=funct_case.get("funct_case_to_zentao_case"),
-                    user_key=user_key
                 )
-                # for item in funct_cases_list:
-                #     case_temp = StrFunctCase(
-                #         funct_project_key=item.get("funct_project_key"),
-                #         funct_branch_key=item.get("funct_branch_key"),
-                #         funct_folder_key=item.get("funct_folder_key"),
-                #         funct_case_key=item.get("funct_case_key"),
-                #         funct_case_name=item.get("funct_case_name"),
-                #         funct_case_priority=item.get("funct_case_priority"),
-                #         funct_case_precondition=item.get("funct_case_precondition"),
-                #         funct_case_step=item.get("funct_case_step"),
-                #         funct_case_status=item.get("funct_case_status"),
-                #         funct_case_belong_to_product=item.get("funct_case_belong_to_product"),
-                #         funct_case_belong_to_story=item.get("funct_case_belong_to_story"),
-                #         funct_case_source_demand=item.get("funct_case_source_demand"),
-                #         funct_case_source_ai=item.get("funct_case_source_ai"),
-                #         funct_case_source_xmind=item.get("funct_case_source_xmind"),
-                #         funct_case_to_zentao_case=item.get("funct_case_to_zentao_case"),
-                #         user_key=user_key,
-                #     )
-                #     case_list.append(case_temp)
-                # session.add_all(case_list)
-                await session.execute(u_sql)
+                result = await session.execute(query)
+                case = result.scalars().first()
+                if not case:
+                    return {"msg": "编辑失败"}
+                case.funct_case_name = funct_case.get("funct_case_name")
+                case.funct_case_priority = funct_case.get("funct_case_priority")
+                case.funct_case_precondition = funct_case.get("funct_case_precondition")
+                case.funct_case_step = FunctTestCaseDao._json_text(funct_case.get("funct_case_step"))
+                case.funct_case_status = funct_case.get("funct_case_status") or case.funct_case_status
+                case.funct_case_belong_to_product = funct_case.get("funct_case_belong_to_product")
+                case.funct_case_belong_to_story = funct_case.get("funct_case_belong_to_story")
+                case.updated_by = user_key
+                case.updated_at = datetime.now()
+                if case.inherit_status == "inherited":
+                    case.zentao_sync_status = "继承待同步"
+                elif case.latest_zentao_case_id:
+                    case.zentao_sync_status = "待更新"
+                else:
+                    case.zentao_sync_status = "未同步"
+                version_key = await FunctTestCaseDao._add_case_version(
+                    session,
+                    case,
+                    user_key,
+                    funct_case.get("version_type") or "manual_edit",
+                    funct_case.get("change_reason") or "编辑用例",
+                )
+                case.current_version_key = version_key
                 await session.commit()
             return {"msg": "编辑成功"}
         except Exception as e:
+            print(e)
             return {"msg": "编辑失败"}
 
+    @staticmethod
+    async def get_funct_case_by_key(funct_case_key: str):
+        async with async_session() as session:
+            query = select(StrFunctCase).where(and_(
+                StrFunctCase.funct_case_key == funct_case_key,
+                StrFunctCase.is_delete == 0,
+            ))
+            result = await session.execute(query)
+            return result.scalars().first()
 
     @staticmethod
-    async def get_funct_cases(funct_project_key:str,funct_branch_key:str, funct_folder_key:str, current_page: int, current_count: int) -> dict:
+    async def update_zentao_sync_result(
+            funct_case_key: str,
+            sync_status: str,
+            sync_error: str = "",
+            latest_zentao_case_id: str = None,
+            inherit_status: str = None,
+            synced_at: datetime = None,
+    ):
         async with async_session() as session:
+            query = select(StrFunctCase).where(and_(
+                StrFunctCase.funct_case_key == funct_case_key,
+                StrFunctCase.is_delete == 0,
+            ))
+            result = await session.execute(query)
+            case = result.scalars().first()
+            if not case:
+                return
+            case.zentao_sync_status = sync_status
+            case.zentao_sync_error = sync_error or ""
+            case.zentao_synced_at = synced_at
+            if latest_zentao_case_id:
+                case.latest_zentao_case_id = latest_zentao_case_id
+            if inherit_status:
+                case.inherit_status = inherit_status
+            case.updated_at = datetime.now()
+            await session.commit()
+
+    @staticmethod
+    async def get_branch_cases_for_execution_sync(funct_project_key: str, funct_branch_key: str):
+        async with async_session() as session:
+            query = select(StrFunctCase).where(and_(
+                StrFunctCase.funct_project_key == funct_project_key,
+                StrFunctCase.funct_branch_key == funct_branch_key,
+                StrFunctCase.is_delete == 0,
+                StrFunctCase.zentao_sync_status == "已同步",
+                StrFunctCase.latest_zentao_case_id.isnot(None),
+                StrFunctCase.latest_zentao_case_id != "",
+                StrFunctCase.funct_case_status != "废弃",
+            )).order_by(StrFunctCase.created_at)
+            result = await session.execute(query)
+            return result.scalars().all()
+
+    @staticmethod
+    async def update_execution_sync_result(
+            funct_case_key: str,
+            execution_status: str,
+            execution_raw_json: str,
+            execution_synced_at: datetime,
+    ):
+        async with async_session() as session:
+            query = select(StrFunctCase).where(and_(
+                StrFunctCase.funct_case_key == funct_case_key,
+                StrFunctCase.is_delete == 0,
+            ))
+            result = await session.execute(query)
+            case = result.scalars().first()
+            if not case:
+                return
+            case.zentao_execution_status = execution_status
+            case.zentao_execution_raw_json = execution_raw_json
+            case.zentao_execution_synced_at = execution_synced_at
+            case.updated_at = datetime.now()
+            await session.commit()
+
+    @staticmethod
+    async def get_funct_cases(funct_project_key:str,funct_branch_key:str, funct_folder_key:str, current_page: int, current_count: int,
+                              funct_case_name: str = None, quick_keyword: str = None, funct_case_status: str = None, funct_case_priority: int = None,
+                              creator: str = None, created_at_start: datetime = None, created_at_end: datetime = None) -> dict:
+        async with async_session() as session:
+            creator_user = aliased(StrSysUser)
+            deprecated_user = aliased(StrSysUser)
             query = select(StrFunctCase.funct_project_key,StrFunctCase.funct_branch_key,StrFunctCase.funct_folder_key,
                            StrFunctCase.funct_case_key,StrFunctCase.funct_case_name,StrFunctCase.funct_case_priority,
                            StrFunctCase.funct_case_belong_to_story,StrFunctCase.funct_case_precondition,StrFunctCase.funct_case_step,
-                           StrFunctCase.funct_case_status,StrFunctCase.funct_case_belong_to_product,StrFunctCase.funct_case_source_demand,
-                           StrFunctCase.funct_case_source_ai,StrFunctCase.funct_case_source_xmind,
-                           StrFunctCase.funct_case_to_zentao_case,StrFunctCase.user_key, StrSysUser.nickname).join(
-                StrSysUser, StrFunctCase.user_key == StrSysUser.user_key
+                           StrFunctCase.funct_case_status,StrFunctCase.funct_case_belong_to_product,
+                           StrFunctCase.case_set_key,StrFunctCase.current_version_key,StrFunctCase.inherit_status,
+                           StrFunctCase.latest_zentao_case_id,StrFunctCase.zentao_sync_status,
+                           StrFunctCase.zentao_execution_status,StrFunctCase.deprecated_reason,StrFunctCase.deprecated_by,
+                           StrFunctCase.zentao_execution_synced_at, StrFunctCase.zentao_execution_raw_json,
+                           StrFunctCase.created_at,StrFunctCase.updated_at,
+                           StrFunctCase.user_key,
+                           creator_user.nickname.label("nickname"),
+                           creator_user.username.label("username"),
+                           deprecated_user.nickname.label("deprecated_by_name")).join(
+                creator_user, StrFunctCase.user_key == creator_user.user_key, isouter=True
+            ).join(
+                deprecated_user, StrFunctCase.deprecated_by == deprecated_user.user_key, isouter=True
             ).where(and_(
                 StrFunctCase.funct_project_key == funct_project_key,
                 StrFunctCase.funct_branch_key == funct_branch_key,
@@ -262,22 +478,64 @@ class FunctTestCaseDao:
                 StrFunctCase.is_delete == 0
             )).order_by(
                 desc(StrFunctCase.created_at))
-            query = query.offset(
-                (current_page - 1) * current_count).limit(current_count)
+            query = FunctTestCaseDao._apply_case_filters(
+                query,
+                creator_nickname_col=creator_user.nickname,
+                creator_username_col=creator_user.username,
+                creator_user_key_col=StrFunctCase.user_key,
+                funct_case_name=funct_case_name,
+                quick_keyword=quick_keyword,
+                funct_case_status=funct_case_status,
+                funct_case_priority=funct_case_priority,
+                creator=creator,
+                created_at_start=created_at_start,
+                created_at_end=created_at_end,
+            )
+            if current_page > 0 and current_count > 0:
+                query = query.offset(
+                    (current_page - 1) * current_count).limit(current_count)
             result = await session.execute(query)
-            funct_project = result.mappings().all()
-        return funct_project
+            rows = result.mappings().all()
+        return [
+            {
+                **dict(row),
+                "nickname": row.get("nickname") or row.get("username") or row.get("user_key") or "",
+                "deprecated_by_name": row.get("deprecated_by_name") or row.get("deprecated_by") or "",
+                "funct_case_to_zentao_case": row.get("latest_zentao_case_id") or "0",
+                "funct_case_source_demand": "",
+                "funct_case_source_ai": "",
+                "funct_case_source_xmind": "",
+            }
+            for row in rows
+        ]
 
     @staticmethod
-    async def get_funct_cases_count(funct_project_key:str,funct_branch_key:str, funct_folder_key:str):
+    async def get_funct_cases_count(funct_project_key:str,funct_branch_key:str, funct_folder_key:str,
+                                    funct_case_name: str = None, quick_keyword: str = None, funct_case_status: str = None, funct_case_priority: int = None,
+                                    creator: str = None, created_at_start: datetime = None, created_at_end: datetime = None):
         async with async_session() as session:
-            query = select(func.count(StrFunctCase.funct_case_key)).where(and_(
+            creator_user = aliased(StrSysUser)
+            query = select(func.count(StrFunctCase.funct_case_key)).select_from(StrFunctCase).join(
+                creator_user, StrFunctCase.user_key == creator_user.user_key, isouter=True
+            ).where(and_(
                 StrFunctCase.funct_project_key == funct_project_key,
                 StrFunctCase.funct_branch_key == funct_branch_key,
                 StrFunctCase.funct_folder_key == funct_folder_key,
                 StrFunctCase.is_delete == 0
             ))
+            query = FunctTestCaseDao._apply_case_filters(
+                query,
+                creator_nickname_col=creator_user.nickname,
+                creator_username_col=creator_user.username,
+                creator_user_key_col=StrFunctCase.user_key,
+                funct_case_name=funct_case_name,
+                quick_keyword=quick_keyword,
+                funct_case_status=funct_case_status,
+                funct_case_priority=funct_case_priority,
+                creator=creator,
+                created_at_start=created_at_start,
+                created_at_end=created_at_end,
+            )
             result = await session.execute(query)
             cases_count = result.one()
         return cases_count
-
