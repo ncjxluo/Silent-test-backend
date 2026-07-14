@@ -17,6 +17,7 @@ from app.api.v1.test_resource import task_center, funct_testcase
 from app.api.v1.ai import ai_chat
 from app.api.v1.logs_center import operation_log, deploy_log
 from app.api.v1.zentao import zentao
+from app.api.v1.uiauto import ui_auto
 
 api_router = APIRouter()
 
@@ -46,6 +47,7 @@ api_router.include_router(deploy_strategy.router, prefix="/deploy_strategy", tag
 api_router.include_router(deploy_task.router, prefix="/deploy_task", tags=["deploy_task"])
 api_router.include_router(task_center.router, prefix="/task_center", tags=["task_center"])
 api_router.include_router(funct_testcase.router, prefix="/funct_testcase", tags=["funct_testcase"])
+api_router.include_router(ui_auto.router, prefix="/uiauto", tags=["uiauto"])
 api_router.include_router(ai_chat.router, prefix="/ai", tags=["ai"])
 api_router.include_router(operation_log.router, prefix="/logs_center", tags=["logs_center"])
 api_router.include_router(deploy_log.router, prefix="/logs_center", tags=["logs_center"])
