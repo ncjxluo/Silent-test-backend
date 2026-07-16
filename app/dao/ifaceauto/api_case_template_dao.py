@@ -471,3 +471,85 @@ class ApiCaseTemplateDao:
                 )
             )
         )
+
+    @staticmethod
+    async def delete_case_template(current_user_key: str, template_key: str) -> dict:
+        try:
+            async with async_session() as session:
+                template_result = await session.execute(
+                    select(StrCaseTemplate).where(
+                        and_(
+                            StrCaseTemplate.template_key == template_key,
+                            StrCaseTemplate.creator_user_key == current_user_key,
+                            StrCaseTemplate.is_delete == 0,
+                        )
+                    )
+                )
+                template = template_result.scalars().first()
+                if not template:
+                    return {
+                        "msg": "模板不存在或无权限删除",
+                        "template_key": template_key,
+                        "case_ref_count": 0,
+                    }
+
+                ref_result = await session.execute(
+                    select(StrCaseTemplateCaseRef).where(
+                        and_(
+                            StrCaseTemplateCaseRef.template_key == template_key,
+                            StrCaseTemplateCaseRef.is_delete == 0,
+                        )
+                    )
+                )
+                case_refs = ref_result.scalars().all()
+                if case_refs:
+                    return {
+                        "msg": "该模板已被用例应用，禁止删除",
+                        "template_key": template_key,
+                        "case_ref_count": len(case_refs),
+                    }
+
+                now = datetime.now()
+                template.is_delete = 1
+                template.updated_at = now
+
+                version_result = await session.execute(
+                    select(StrCaseTemplateVersion).where(
+                        and_(
+                            StrCaseTemplateVersion.template_key == template_key,
+                            StrCaseTemplateVersion.is_delete == 0,
+                        )
+                    )
+                )
+                versions = version_result.scalars().all()
+                version_keys = [item.version_key for item in versions]
+                for version in versions:
+                    version.is_delete = 1
+                    version.updated_at = now
+
+                if version_keys:
+                    slot_result = await session.execute(
+                        select(StrCaseTemplateSlot).where(
+                            and_(
+                                StrCaseTemplateSlot.version_key.in_(version_keys),
+                                StrCaseTemplateSlot.is_delete == 0,
+                            )
+                        )
+                    )
+                    for slot in slot_result.scalars().all():
+                        slot.is_delete = 1
+                        slot.updated_at = now
+
+                await session.commit()
+                return {
+                    "msg": "删除成功",
+                    "template_key": template_key,
+                    "case_ref_count": 0,
+                }
+        except Exception as e:
+            print(e)
+            return {
+                "msg": "删除失败",
+                "template_key": template_key,
+                "case_ref_count": 0,
+            }

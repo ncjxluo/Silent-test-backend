@@ -15,6 +15,8 @@ from app.schemas.ifaceauto.api_case_template_schema import (
     CaseTemplateDetailResponse,
     CaseTemplateListResponse,
     CaseTemplateVersionResponse,
+    DeleteCaseTemplateRequest,
+    DeleteCaseTemplateResponse,
     SaveCaseTemplateRequest,
     SaveCaseTemplateResponse,
 )
@@ -75,4 +77,13 @@ async def get_case_template_detail(
 @router.get("/get_case_template_case_refs", response_model=ApiResponse[List[CaseTemplateCaseRefResponse]])
 async def get_case_template_case_refs(template_key: str, current_user_key: str = Depends(get_current_user)):
     res = await ApiCaseTemplateService.get_case_template_case_refs(current_user_key, template_key)
+    return ApiResponse(data=res)  # type: ignore
+
+
+@router.post("/delete_case_template", response_model=ApiResponse[DeleteCaseTemplateResponse])
+async def delete_case_template(obj: DeleteCaseTemplateRequest, current_user_key: str = Depends(get_current_user)):
+    res = await ApiCaseTemplateService.delete_case_template(
+        current_user_key=current_user_key,
+        template_key=obj.template_key,
+    )
     return ApiResponse(data=res)  # type: ignore

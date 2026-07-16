@@ -69,3 +69,8 @@ class ApiCaseTemplateService:
     async def get_case_template_case_refs(current_user_key: str, template_key: str):
         data = await ApiCaseTemplateDao.get_case_template_case_refs(current_user_key, template_key)
         return data
+
+    @staticmethod
+    async def delete_case_template(current_user_key: str, template_key: str):
+        data = await ApiCaseTemplateDao.delete_case_template(current_user_key, template_key)
+        return data

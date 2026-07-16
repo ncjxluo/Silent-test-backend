@@ -25,7 +25,7 @@ class StrApiTestCase(SQLModel, table=True):
     case_branch_key: str = Field(max_length=100, index=True, description="用例的分支")
     case_name: str = Field(max_length=50, description="用例的名称,也是标题")
     case_content: str = Field(sa_type=TEXT, description="用例的xml内容")
-    case_struct_data:str = Field(sa_type=TEXT, description="用例前端展示的结构化数据")
+    case_struct_data:str = Field(sa_type=LONGTEXT, description="用例前端展示的结构化数据")
     template_key: Optional[str] = Field(max_length=100, index=True, default=None, description="当前绑定的模板key")
     template_version: Optional[int] = Field(default=None, description="当前绑定的模板版本号")
     template_version_key: Optional[str] = Field(max_length=100, index=True, default=None, description="当前绑定的模板版本key")

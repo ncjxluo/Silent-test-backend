@@ -58,6 +58,16 @@ class SaveCaseTemplateResponse(BaseModel):
     todo_notice_count: Optional[int] = 0
 
 
+class DeleteCaseTemplateRequest(BaseModel):
+    template_key: str
+
+
+class DeleteCaseTemplateResponse(BaseModel):
+    msg: str
+    template_key: Optional[str] = None
+    case_ref_count: Optional[int] = 0
+
+
 class CaseTemplateListResponse(BaseResponseModel):
     template_key: Optional[str] = None
     template_name: Optional[str] = None
