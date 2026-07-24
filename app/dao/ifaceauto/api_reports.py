@@ -303,11 +303,12 @@ class ApiReportsDao:
                 pass
 
         if case_status in ("1", "0"):
-            must.append({
-                "term": {
-                    "case_status": case_status
-                }
-            })
+            mysql_case_keys = await ApiReportsDao.get_case_keys_by_status(
+                suite_key, plan_key, int(case_status), case_key
+            )
+            if not mysql_case_keys:
+                return [], 0
+            must.append({"terms": {"case_key": mysql_case_keys}})
             # script_source = """
             #         String sign = "";
             #         if (doc.containsKey('assert_res_sign.keyword') && doc['assert_res_sign.keyword'].size() > 0) {
@@ -354,6 +355,24 @@ class ApiReportsDao:
         case_keys = [hit["_source"]["case_key"] for hit in resp["hits"]["hits"]]
         total_count = resp["aggregations"]["total_cases"]["value"]
         return case_keys, total_count
+
+    @staticmethod
+    async def get_case_keys_by_status(
+            suite_key: str,
+            plan_key: str,
+            case_status: int,
+            case_key: str = None,
+    ) -> List[str]:
+        async with async_session() as session:
+            query = select(StrTestCase.case_key).where(and_(
+                StrTestCase.suite_key == suite_key,
+                StrTestCase.plan_key == plan_key,
+                StrTestCase.case_status == case_status,
+            )).order_by(StrTestCase.case_key)
+            if not is_empty(case_key):
+                query = query.where(StrTestCase.case_key.ilike(f"%{str(case_key).strip()}%"))
+            result = await session.execute(query)
+            return list(result.scalars().all())
 
     @staticmethod
     async def get_case_steps(suite_key: str, plan_key: str, case_keys: List[str]):
@@ -423,6 +442,7 @@ class ApiReportsDao:
                         "suite_key": row.suite_key,
                         "plan_key": row.plan_key,
                         "case_key": row.case_key,
+                        "raw_case_status": row.case_status,
                         "remarks": row.remarks,
                         "created_at": row.created_at,
                         "updated_at": row.updated_at,
@@ -477,14 +497,18 @@ class ApiReportsDao:
     async def edit_case(suite_key: str, plan_key: str, case_key: str, remarks: str):
         try:
             async with async_session() as session:
+                values = {
+                    "remarks": remarks,
+                    "updated_at": int(datetime.now().timestamp() * 1000),
+                }
+                if remarks == "存在误报":
+                    values["case_status"] = 0
                 await session.execute(
                     update(StrTestCase).where(and_(
                         StrTestCase.suite_key == suite_key,
                         StrTestCase.plan_key == plan_key,
                         StrTestCase.case_key == case_key
-                    )).values(
-                        remarks = remarks
-                    )
+                    )).values(**values)
                 )
                 await session.commit()
             return {"msg": "更新成功"}

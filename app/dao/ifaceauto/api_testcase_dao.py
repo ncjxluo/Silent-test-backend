@@ -285,6 +285,30 @@ class ApiTestCaserDao:
             res_data = result.mappings().all()
         return res_data
 
+    @staticmethod
+    async def get_api_testcases_by_keys(case_project_key: str, case_branch_key: str, case_keys: List[str]):
+        if not case_keys:
+            return []
+
+        async with async_session() as session:
+            quary = select(
+                StrApiTestCase.case_project_key,
+                StrApiTestCase.case_branch_key,
+                StrApiTestCase.case_folder_key,
+                StrApiTestCase.case_key,
+                StrApiTestCase.case_name,
+                StrApiTestCase.case_content,
+                StrApiTestCase.case_struct_data,
+            ).where(and_(
+                StrApiTestCase.is_delete == 0,
+                StrApiTestCase.case_project_key == case_project_key,
+                StrApiTestCase.case_branch_key == case_branch_key,
+                StrApiTestCase.case_key.in_(case_keys)
+            ))
+            result = await session.execute(quary)
+            res_data = result.mappings().all()
+        return res_data
+
 
     @staticmethod
     async def copy_api_case_folder(case_project_key: str, case_branch_key: str, source_case_folder_key: str,

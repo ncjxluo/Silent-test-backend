@@ -161,7 +161,17 @@ async def get_api_case_debug_history(case_key: str, current_user_key: str = Depe
 
 @router.post("/send_case_task",response_model=ApiResponse)
 async def send_case_task(obj:TaskTestCaseRequest, current_user_key: str = Depends(get_current_user)):
-    res = await ApiTestCaseService.send_case_task(obj.agent_key, obj.task_name, obj.task_cases, obj.twins_flame, current_user_key,obj.api_project_key, obj.api_branch_key)
+    res = await ApiTestCaseService.send_case_task(
+        obj.agent_key,
+        obj.task_name,
+        obj.case_keys,
+        obj.twins_flame,
+        current_user_key,
+        obj.case_project_key,
+        obj.case_branch_key,
+        obj.api_project_key,
+        obj.api_branch_key,
+    )
     return ApiResponse(data=res) # type: ignore
 
 

@@ -134,7 +134,10 @@ class ApiReportsService:
             grouped_steps[ck].append(step)
             if ck not in case_status_map:
                 case_status_map[ck] = 0
-            if step.get("assert_res_sign") == "整体断言:失败":
+            if (
+                step.get("assert_res_sign") == "整体断言:失败"
+                or step.get("case_status") == 1
+            ):
                 case_status_map[ck] = 1
         case_map = await ApiReportsDao.get_case_datas(suite_key, plan_key, case_keys)
         result_list = []
@@ -143,19 +146,24 @@ class ApiReportsService:
                 "suite_key": suite_key,
                 "plan_key": plan_key,
                 "case_key": ck,
+                "raw_case_status": None,
                 "remarks": None,
                 "created_at": None,
                 "updated_at": None,
             })
-            case_info["case_status"] = "success" if case_status_map.get(ck, 0) == 0 else "fail"
+            raw_case_status = case_info.get("raw_case_status")
+            if raw_case_status in (0, 1):
+                case_info["case_status"] = "success" if raw_case_status == 0 else "fail"
+            else:
+                case_info["case_status"] = "success" if case_status_map.get(ck, 0) == 0 else "fail"
             steps = grouped_steps.get(ck, [])
             for step in steps:
                 if "step_id" in step and isinstance(step["step_id"], (int, float)):
                     step["step_id"] = str(step["step_id"])  # 转成字符串
                 if "user_variables" in step and isinstance(step["user_variables"], dict):
                     step["user_variables"] = json.dumps(step["user_variables"], ensure_ascii=False)
-                request_url = step.get("request_url", "")
-                if "precheck" in request_url and request_url:
+                request_url = step.get("request_url") or ""
+                if isinstance(request_url, str) and "precheck" in request_url:
                     req_param = step.get("request_param")
                     if isinstance(req_param, str):
                         param_dict = json.loads(req_param)

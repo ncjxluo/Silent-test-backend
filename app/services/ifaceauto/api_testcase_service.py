@@ -291,12 +291,29 @@ class ApiTestCaseService:
         }
 
     @staticmethod
-    async def send_case_task(agent_key: str, task_name: str, tasks: List, twins_flame: bool, current_user_key: str, api_project_key:str, api_branch_key:str):
+    async def send_case_task(agent_key: str, task_name: str, case_keys: List[str], twins_flame: bool, current_user_key: str, case_project_key: str, case_branch_key: str, api_project_key:str, api_branch_key:str):
         try:
+            if not case_keys:
+                return {"msg": "未检测到待下发用例"}
+
+            testcase_rows = await ApiTestCaserDao.get_api_testcases_by_keys(
+                case_project_key,
+                case_branch_key,
+                case_keys
+            )
+            testcase_map = {item.case_key: item for item in testcase_rows}
+            missing_case_keys = [case_key for case_key in case_keys if case_key not in testcase_map]
+            if missing_case_keys:
+                return {"msg": f"存在 {len(missing_case_keys)} 条用例已不存在或未同步到当前分支"}
+
             plans = []
             task_key = str(uuid.uuid4())
-            for task in tasks:
-                api_data = parse_test_plan_xml(task.get('case_content'))
+            for case_key in case_keys:
+                task = testcase_map.get(case_key)
+                if task is None:
+                    continue
+
+                api_data = parse_test_plan_xml(task.case_content)
                 api_list = []
                 for api in api_data:
                     # res_data = await ApiManagerDao.get_api_yml(api.get('api_project'), api.get('api_branch'),
@@ -309,8 +326,8 @@ class ApiTestCaseService:
                     StrTestPlan(
                         suite_key=task_key,
                         plan_key=plan_key,
-                        plan_name=task.get('case_name'),
-                        case_content=task.get('case_content'),
+                        plan_name=task.case_name,
+                        case_content=task.case_content,
                         doc_content=json.dumps(api_list, ensure_ascii=False),
                         status='ready'
                     )

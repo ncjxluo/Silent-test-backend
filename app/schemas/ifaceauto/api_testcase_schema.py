@@ -184,7 +184,9 @@ class TaskTestCaseRequest(BaseModel):
     task_name: str
     twins_flame: bool
     agent_key: str
-    task_cases: List
+    case_keys: List[str]
+    case_project_key: str
+    case_branch_key: str
     api_project_key: Optional[str] = None
     api_branch_key: Optional[str] = None
 
