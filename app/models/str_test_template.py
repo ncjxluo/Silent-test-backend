@@ -10,8 +10,8 @@ from typing import Optional
 
 class StrTestTemplate(SQLModel, table=True):
 
-    # __tablename__ = 'str_test_template'
-    __tablename__ = 'str_test_schema_template'
+    __tablename__ = 'str_test_template'
+    # __tablename__ = 'str_test_schema_template'
 
     id: Optional[int] = Field(default=None, primary_key=True)
     username: str = Field(max_length=100, index=True, description="测试过程中,使用的用户")

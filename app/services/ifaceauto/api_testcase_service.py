@@ -107,6 +107,8 @@ class ApiTestCaseService:
                 }
             )
         test_cases.extend(no_folder_api_list)
+        # print(f"testcase是:{json.dumps(test_cases, indent=4, ensure_ascii=False)}")
+        # test_cases_json = json.dumps(test_cases, indent=4, ensure_ascii=False)
         return {"testcases": test_cases}
 
 

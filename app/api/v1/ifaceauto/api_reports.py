@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends
 from typing import List
 from app.core.dependencies import get_current_user
 from app.services.ifaceauto.api_reports import ApiReportsService
-from app.schemas.ifaceauto.api_report_schema import GroupedSuitesResponse, PlansResponse, CasesStatisticResponse,CasesResponse,PathSelectResponse,EditCaseRequest,SubmitZentaoRequest,MonitorReportRequest,CasesAiResponse
+from app.schemas.ifaceauto.api_report_schema import GroupedSuitesResponse, PlansResponse, CasesStatisticResponse,CasesResponse,PathSelectResponse,EditCaseRequest,SubmitZentaoRequest,MonitorReportRequest,CasesAiResponse,SuiteReportSummaryResponse
 from app.schemas.base import ApiResponse
 from fastapi.responses import StreamingResponse
 import os
@@ -21,6 +21,12 @@ router = APIRouter()
 async def get_api_all_reports(current_user_key: str = Depends(get_current_user)):
     suites = await ApiReportsService.get_all_suites()
     return ApiResponse(data=suites) # type: ignore
+
+
+@router.get("/get_suite_report_summary", response_model=ApiResponse[SuiteReportSummaryResponse])
+async def get_suite_report_summary(suite_key: str, current_user_key: str = Depends(get_current_user)):
+    data = await ApiReportsService.get_suite_report_summary(suite_key)
+    return ApiResponse(data=data) # type: ignore
 
 
 @router.get("/get_api_all_plans",response_model=ApiResponse[PlansResponse])
@@ -36,16 +42,16 @@ async def get_api_all_cases_statistic(suite_key:str = "0", plan_key: str = "0", 
 
 
 @router.get("/get_api_all_cases", response_model=ApiResponse[CasesResponse])
-async def get_api_all_cases(suite_key:str = "0", plan_key: str = "0", current_page:int = 1, current_count:int = 30, path:str = None, status:str = None, s_time:str = None, e_time:str = None, fuzzy_search:str = None, case_key: str = None, current_user_key: str = Depends(get_current_user)):
-    print(f"我来了{fuzzy_search},{case_key}")
-    data = await ApiReportsService.get_cases(suite_key, plan_key, current_page, current_count, path, status, s_time, e_time, fuzzy_search, case_key)
+async def get_api_all_cases(suite_key:str = "0", plan_key: str = "0", current_page:int = 1, current_count:int = 30, path:str = None, status:str = None, s_time:str = None, e_time:str = None, fuzzy_search:str = None, case_key: str = None, failure_category: str = None, current_user_key: str = Depends(get_current_user)):
+
+    data = await ApiReportsService.get_cases(suite_key, plan_key, current_page, current_count, path, status, s_time, e_time, fuzzy_search, case_key, failure_category)
     return ApiResponse(data=data) # type: ignore
 
 
 @router.get("/get_api_path_select", response_model=ApiResponse[List[PathSelectResponse]])
 async def get_api_path_select(suite_key:str = "0", plan_key: str = "0",current_user_key: str = Depends(get_current_user)):
     data = await ApiReportsService.get_path_select(suite_key,plan_key)
-    print(data)
+
     return ApiResponse(data=data) # type: ignore
 
 

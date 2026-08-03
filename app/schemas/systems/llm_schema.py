@@ -14,6 +14,7 @@ class LLMRequest(BaseModel):
     llm_name: str
     llm_info: str
     is_enable: int
+    is_default: int = 0
 
 
 class DelLlmRequest(BaseModel):
@@ -28,6 +29,7 @@ class LLmItemResponse(BaseResponseModel):
     user_key: Optional[str]
     nickname: Optional[str]
     is_enable: Optional[int]
+    is_default: Optional[int]
     created_at: Optional[datetime]
 
 

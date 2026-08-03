@@ -11,10 +11,12 @@ from app.models.str_test_plan import StrTestPlan
 from app.models.str_test_case import StrTestCase
 from app.models.str_test_case_step import StrTestCaseStep
 from app.models.str_api_analysis_case_result import StrApiAnalysisCaseResult
+from app.models.str_api_node import StrApiAgent
+from app.models.str_sys_user import StrSysUser
 from sqlmodel import select, and_, desc, func, text, distinct, cast, DECIMAL, case, update
 from app.utils.my_util import is_empty
 from datetime import datetime
-from typing import List
+from typing import List, Optional
 
 
 class ApiReportsDao:
@@ -41,6 +43,9 @@ class ApiReportsDao:
                         a.status,
                         a.created_at,
                         a.updated_at,
+                        a.suite_agent_key,
+                        ag.agent_name as suite_agent_name,
+                        u.nickname as trigger_user_name,
                         CASE 
                             WHEN COUNT(b.plan_key) = 0 THEN 0
                             ELSE ROUND(SUM(CASE WHEN b.status = 'finish' THEN 1 ELSE 0 END) / COUNT(b.plan_key), 2)
@@ -59,8 +64,20 @@ class ApiReportsDao:
                         `str_test_suite` as a 
                     LEFT JOIN 
                         str_test_plan as b on a.suite_key = b.suite_key
+                    LEFT JOIN
+                        str_api_agent as ag on a.suite_agent_key = ag.agent_key
+                    LEFT JOIN
+                        str_sys_user as u on a.user_key = u.user_key
                     WHERE a.type = 'api' AND COALESCE(a.suite_type, 'report') = 'report'
-                    GROUP BY a.suite_key, a.suite_name, a.status, a.created_at 
+                    GROUP BY
+                        a.suite_key,
+                        a.suite_name,
+                        a.status,
+                        a.created_at,
+                        a.updated_at,
+                        a.suite_agent_key,
+                        ag.agent_name,
+                        u.nickname
                     ORDER BY a.created_at DESC
                 """
             )
@@ -68,6 +85,115 @@ class ApiReportsDao:
             suites = result.mappings().all()
             print(f"dao层{suites}")
         return suites
+
+    @staticmethod
+    async def refresh_suite_status_if_finished(suite_key: str) -> bool:
+        async with async_session() as session:
+            result = await session.execute(
+                select(func.count(StrTestPlan.id)).where(
+                    and_(
+                        StrTestPlan.suite_key == suite_key,
+                        StrTestPlan.status != "finish"
+                    )
+                )
+            )
+            unfinished_count = result.one()[0] or 0
+            if unfinished_count > 0:
+                return False
+
+            suite_result = await session.execute(
+                select(StrTestSuite).where(StrTestSuite.suite_key == suite_key).limit(1)
+            )
+            suite = suite_result.scalars().one_or_none()
+            if suite is None:
+                return False
+            if suite.status != "finish":
+                suite.status = "finish"
+                suite.updated_at = int(datetime.now().timestamp() * 1000)
+                session.add(suite)
+                await session.commit()
+            return True
+
+    @staticmethod
+    async def refresh_report_suite_statuses() -> int:
+        async with async_session() as session:
+            candidate_query = text(
+                """
+                SELECT s.suite_key
+                FROM str_test_suite s
+                WHERE s.type = 'api'
+                  AND COALESCE(s.suite_type, 'report') = 'report'
+                  AND s.status != 'finish'
+                  AND EXISTS (
+                      SELECT 1
+                      FROM str_test_plan p
+                      WHERE p.suite_key = s.suite_key
+                  )
+                  AND NOT EXISTS (
+                      SELECT 1
+                      FROM str_test_plan p
+                      WHERE p.suite_key = s.suite_key
+                        AND p.status != 'finish'
+                  )
+                """
+            )
+            result = await session.execute(candidate_query)
+            suite_keys = [row[0] for row in result.all()]
+            if not suite_keys:
+                return 0
+
+            await session.execute(
+                update(StrTestSuite)
+                .where(StrTestSuite.suite_key.in_(suite_keys))
+                .values(
+                    status="finish",
+                    updated_at=int(datetime.now().timestamp() * 1000)
+                )
+            )
+            await session.commit()
+            return len(suite_keys)
+
+    @staticmethod
+    async def get_suite_report_base(suite_key: str) -> Optional[dict]:
+        async with async_session() as session:
+            query = (
+                select(
+                    StrTestSuite.suite_key,
+                    StrTestSuite.suite_name,
+                    StrTestSuite.status,
+                    StrTestSuite.created_at,
+                    StrTestSuite.updated_at,
+                    StrTestSuite.suite_agent_key,
+                    StrApiAgent.agent_name.label("suite_agent_name"),
+                    StrSysUser.nickname.label("trigger_user_name"),
+                )
+                .select_from(StrTestSuite)
+                .join(StrApiAgent, StrTestSuite.suite_agent_key == StrApiAgent.agent_key, isouter=True)
+                .join(StrSysUser, StrTestSuite.user_key == StrSysUser.user_key, isouter=True)
+                .where(StrTestSuite.suite_key == suite_key)
+            )
+            result = await session.execute(query)
+            row = result.mappings().first()
+        return dict(row) if row else None
+
+    @staticmethod
+    async def get_suite_report_statistics(suite_key: str) -> dict:
+        async with async_session() as session:
+            plan_query = select(
+                func.count(StrTestPlan.plan_key).label("plan_total"),
+                func.coalesce(func.sum(case((StrTestPlan.status == "finish", 1), else_=0)), 0).label("plan_finished"),
+            ).where(StrTestPlan.suite_key == suite_key)
+            case_query = select(
+                func.count(StrTestCase.case_key).label("case_total"),
+                func.count(StrTestCase.case_key).label("case_executed"),
+                func.coalesce(func.sum(case((StrTestCase.case_status == 1, 1), else_=0)), 0).label("case_failed"),
+                func.coalesce(func.sum(case((StrTestCase.case_status == 0, 1), else_=0)), 0).label("case_success"),
+            ).where(StrTestCase.suite_key == suite_key)
+            plan_result = await session.execute(plan_query)
+            case_result = await session.execute(case_query)
+            plan_stats = plan_result.mappings().first() or {}
+            case_stats = case_result.mappings().first() or {}
+        return {**dict(plan_stats), **dict(case_stats)}
 
     @staticmethod
     async def get_all_plans(suite_key: str, current_page:int, current_count: int):
@@ -375,6 +501,36 @@ class ApiReportsDao:
             return list(result.scalars().all())
 
     @staticmethod
+    async def get_case_keys_by_failure_category(
+            suite_key: str,
+            plan_key: str,
+            failure_category: str,
+            current_page: int,
+            current_count: int,
+    ) -> tuple[List[str], int]:
+        category_expr = func.coalesce(func.nullif(StrApiAnalysisCaseResult.failure_category, ""), "未知问题")
+        async with async_session() as session:
+            base_filter = and_(
+                StrApiAnalysisCaseResult.suite_key == suite_key,
+                StrApiAnalysisCaseResult.plan_key == plan_key,
+                category_expr == failure_category,
+            )
+            total_result = await session.execute(
+                select(func.count(func.distinct(StrApiAnalysisCaseResult.case_key))).where(base_filter)
+            )
+            latest_updated_at = func.max(StrApiAnalysisCaseResult.updated_at)
+            query = (
+                select(StrApiAnalysisCaseResult.case_key, latest_updated_at.label("latest_updated_at"))
+                .where(base_filter)
+                .group_by(StrApiAnalysisCaseResult.case_key)
+                .order_by(desc(latest_updated_at), StrApiAnalysisCaseResult.case_key)
+                .offset((current_page - 1) * current_count)
+                .limit(current_count)
+            )
+            result = await session.execute(query)
+            return [row[0] for row in result.all()], total_result.one()[0] or 0
+
+    @staticmethod
     async def get_case_steps(suite_key: str, plan_key: str, case_keys: List[str]):
         detail_body = {
             "query": {
@@ -416,7 +572,7 @@ class ApiReportsDao:
                     select(
                         StrTestCase,
                         StrApiAnalysisCaseResult.analysis_status,
-                        StrApiAnalysisCaseResult.failure_category,
+                        func.coalesce(func.nullif(StrApiAnalysisCaseResult.failure_category, ""), "未知问题").label("failure_category"),
                         StrApiAnalysisCaseResult.summary,
                     )
                     .where(

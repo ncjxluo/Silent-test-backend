@@ -10,8 +10,8 @@ from app.dao.systems.llm_dao import LlmDao
 class LlmService:
 
     @staticmethod
-    async def get_all_llm():
-        llms = await LlmDao.get_llms()
+    async def get_all_llm(user_key: str = None):
+        llms = await LlmDao.get_llms(user_key)
         if llms is None:
             return {"llms": []}
         llms_res = []
@@ -25,17 +25,23 @@ class LlmService:
         return {"llms": llms_res}
 
     @staticmethod
-    async def addition_llm(llm_name: str, llm_info: str, user_key: str, is_enable: int):
+    async def addition_llm(llm_name: str, llm_info: str, user_key: str, is_enable: int, is_default: int):
         llm_info = json.loads(llm_info)
         enc = encrypt_with_password(llm_info.get("api_key"))
         llm_info["api_key"] = enc
         llm_info = json.dumps(llm_info)
-        res = await LlmDao.addition_llm(llm_name=llm_name, llm_info=llm_info, user_key=user_key, is_enable=is_enable)
+        res = await LlmDao.addition_llm(
+            llm_name=llm_name,
+            llm_info=llm_info,
+            user_key=user_key,
+            is_enable=is_enable,
+            is_default=is_default
+        )
         return res
 
     @staticmethod
-    async def del_llm(llm_key:str):
-        res = await LlmDao.del_llm(llm_key)
+    async def del_llm(llm_key:str, user_key: str = None):
+        res = await LlmDao.del_llm(llm_key, user_key)
         return res
 
     @staticmethod

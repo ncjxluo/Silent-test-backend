@@ -28,7 +28,7 @@ def sql_parser(sql_groups, expect, db_type=0):
             if (statements.lower().startswith("insert") or statements.lower().startswith("update") or statements.lower().startswith("delete") or statements.lower().startswith("with") or statements.lower().startswith("replace")) and "影响行数" not in expect:
                 expect = expect + " or 影响行数"
             if statements.lower().startswith("exec ") or statements.lower().startswith("if object_id") or statements.lower().startswith("explain plan for"):
-                expect = expect + " or 影响行数" + "SQL Error"
+                expect = expect + " or 影响行数" + " or SQL Error"
     return expect
 
 

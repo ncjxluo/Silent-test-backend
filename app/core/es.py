@@ -22,7 +22,7 @@ def get_es_client() -> AsyncElasticsearch:
         hosts=[f"http://{UNAME}:{PASSWD}@{IP}:{PORT}"],
         connections_per_node=20,      # 连接池大小
         max_pending_requests=100,
-        request_timeout=10,
+        request_timeout=60,
         retry_on_timeout=True,
         keep_alive="30s",
     )

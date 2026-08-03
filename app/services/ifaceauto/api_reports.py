@@ -5,6 +5,7 @@
 # @Description : 定义获取接口自动化测试报告的业务方法
 
 from app.dao.ifaceauto.api_reports import ApiReportsDao
+from app.dao.ifaceauto.api_analysis_dao import ApiAnalysisDao
 from app.dao.systems.zentaousers_dao import ZentaoUserDao
 from app.models.str_test_case import StrTestCase
 from app.models.str_test_suite import StrTestSuite
@@ -23,34 +24,121 @@ from app.utils.zentao_client import ZentaoClient
 
 
 class ApiReportsService:
+    @staticmethod
+    def _format_duration(duration_seconds: int) -> str:
+        duration_seconds = max(0, int(duration_seconds))
+        hours, remainder = divmod(duration_seconds, 3600)
+        minutes, seconds = divmod(remainder, 60)
+        if hours > 0:
+            return f"{hours}h {minutes}m"
+        if minutes > 0:
+            return f"{minutes}m {seconds}s"
+        return f"{seconds}s"
 
     @staticmethod
     async def get_all_suites():
         suites = await ApiReportsDao.get_all_suites()
         grouped = defaultdict(list)
         for suite in suites:
-            # date = suite.created_at.strftime("%Y-%m-%d")
             date = datetime.fromtimestamp(suite.created_at / 1000).strftime("%Y-%m-%d")
-            # if suite.has_not_ready_plan > 0 and int(suite.progress) < 1:
-            #     suite_status = "running"
-            if int(suite.progress) == 1 and suite.status != 'finish':
-                suite_status = "finish"
-            else:
-                suite_status = ""
-            if suite_status != "":
-                await ApiReportsDao.set_suite_status(suite.suite_key, suite_status)
-            grouped[date].append({"suite_key": suite.suite_key, "suite_name": suite.suite_name, "status": suite.status,
-                                  "created_at": suite.created_at, "updated_at": suite.updated_at, "progress": str(int(suite.progress * 100))})
+            grouped[date].append({
+                "suite_key": suite.suite_key,
+                "suite_name": suite.suite_name,
+                "status": suite.status,
+                "created_at": suite.created_at,
+                "updated_at": suite.updated_at,
+                "suite_agent_key": suite.suite_agent_key,
+                "suite_agent_name": suite.suite_agent_name or suite.suite_agent_key,
+                "trigger_user_name": suite.trigger_user_name or "暂无数据",
+                "progress": str(int(suite.progress * 100)),
+            })
         return dict(grouped)
+
+    @staticmethod
+    async def get_suite_report_summary(suite_key: str):
+        suite_base = await ApiReportsDao.get_suite_report_base(suite_key)
+        if not suite_base:
+            return {
+                "suite_key": suite_key,
+                "suite_name": None,
+                "status": None,
+                "created_at": None,
+                "updated_at": None,
+                "start_time": None,
+                "end_time": None,
+                "duration_seconds": 0,
+                "duration_display": "0m",
+                "suite_agent_key": None,
+                "suite_agent_name": None,
+                "trigger_user_name": None,
+                "plan_total": 0,
+                "plan_finished": 0,
+                "case_total": 0,
+                "case_executed": 0,
+                "case_failed": 0,
+                "pass_rate": "0.00%",
+            }
+        statistics = await ApiReportsDao.get_suite_report_statistics(suite_key)
+        analysis_summary = await ApiAnalysisDao.get_suite_analysis_aggregate(suite_key)
+        summary = {**suite_base, **statistics}
+
+        start_time = summary.get("created_at")
+        end_time = summary.get("updated_at")
+        if summary.get("status") != "finish":
+            end_time = int(datetime.now().timestamp() * 1000)
+        duration_seconds = max(0, int((end_time - start_time) / 1000)) if start_time and end_time else 0
+        case_total = int(summary.get("case_total") or 0)
+        case_success = int(summary.get("case_success") or 0)
+        pass_rate = "0.00%"
+        if case_total > 0:
+            pass_rate = f"{round(case_success / case_total * 100, 2):.2f}%"
+
+        return {
+            "suite_key": summary.get("suite_key"),
+            "suite_name": summary.get("suite_name"),
+            "status": summary.get("status"),
+            "created_at": summary.get("created_at"),
+            "updated_at": summary.get("updated_at"),
+            "start_time": start_time,
+            "end_time": end_time,
+            "duration_seconds": duration_seconds,
+            "duration_display": ApiReportsService._format_duration(duration_seconds),
+            "suite_agent_key": summary.get("suite_agent_key"),
+            "suite_agent_name": summary.get("suite_agent_name") or summary.get("suite_agent_key"),
+            "trigger_user_name": summary.get("trigger_user_name") or "暂无数据",
+            "plan_total": int(summary.get("plan_total") or 0),
+            "plan_finished": int(summary.get("plan_finished") or 0),
+            "case_total": case_total,
+            "case_executed": int(summary.get("case_executed") or 0),
+            "case_failed": int(summary.get("case_failed") or 0),
+            "pass_rate": pass_rate,
+            "analysis_status": analysis_summary.get("analysis_status"),
+            "analysis_overview_text": analysis_summary.get("analysis_overview_text"),
+            "analysis_category_stats": analysis_summary.get("category_stats", []),
+            "analysis_failed_case_count": int(analysis_summary.get("failed_case_count") or 0),
+            "analysis_analyzed_case_count": int(analysis_summary.get("analyzed_case_count") or 0),
+            "analysis_unknown_count": int(analysis_summary.get("unknown_count") or 0),
+            "analysis_false_positive_count": int(analysis_summary.get("false_positive_count") or 0),
+        }
 
     @staticmethod
     async def get_all_plans(suite_key: str, current_page:int = 1, current_count:int = 30, plan_name:str = None):
         if suite_key == '-1111111':
-            plans: List[StrTestPlan] = []
+            plans = []
             total_count = [0]
         else:
-            plans: List[StrTestPlan] = await ApiReportsDao.get_all_plans_new(suite_key, current_page, current_count,plan_name)
+            plan_rows = await ApiReportsDao.get_all_plans_new(suite_key, current_page, current_count,plan_name)
             total_count = await ApiReportsDao.get_all_plans_counts(suite_key,plan_name)
+            plans = [dict(plan) for plan in plan_rows]
+            plan_keys = [plan.get("plan_key") for plan in plans]
+            plan_failed_map = {
+                plan.get("plan_key"): int(plan.get("failed_case_num") or 0)
+                for plan in plans
+                if plan.get("plan_key")
+            }
+            analysis_map = await ApiAnalysisDao.get_plan_analysis_aggregate(suite_key, plan_keys, plan_failed_map)
+            for plan in plans:
+                plan.update(analysis_map.get(plan.get("plan_key"), {}))
         return {"total_count": total_count[0], "plans": plans}
 
     @staticmethod
@@ -118,10 +206,15 @@ class ApiReportsService:
     @staticmethod
     async def get_cases(suite_key: str, plan_key: str, current_page: int = 1, current_count: int = 30, path: str = None,
                         status: str = None, s_time: str = None, e_time: str = None, fuzzy_search: str = None,
-                        case_key: str = None):
-        case_keys, total_count = await ApiReportsDao.get_paginated_case_keys(
-            suite_key, plan_key, current_page, current_count, path, s_time, e_time, fuzzy_search, status, case_key
-        )
+                        case_key: str = None, failure_category: str = None):
+        if not is_empty(failure_category):
+            case_keys, total_count = await ApiReportsDao.get_case_keys_by_failure_category(
+                suite_key, plan_key, failure_category, current_page, current_count
+            )
+        else:
+            case_keys, total_count = await ApiReportsDao.get_paginated_case_keys(
+                suite_key, plan_key, current_page, current_count, path, s_time, e_time, fuzzy_search, status, case_key
+            )
         print(f"case_keys: {case_keys}")
         if not case_keys:
             return {"total_count": total_count, "cases": []}

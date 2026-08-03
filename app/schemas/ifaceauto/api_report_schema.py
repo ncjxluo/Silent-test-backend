@@ -18,11 +18,46 @@ class ApiSuiteResponse(BaseModel):
     status: Optional[str]
     created_at: Optional[int]
     updated_at: Optional[int]
+    suite_agent_key: Optional[str] = None
+    suite_agent_name: Optional[str] = None
+    trigger_user_name: Optional[str] = None
     progress: Optional[str]
+    plan_total: Optional[int] = None
+    case_total: Optional[int] = None
+    case_failed: Optional[int] = None
+    pass_rate: Optional[str] = None
 
 
 class GroupedSuitesResponse(RootModel[Dict[str, List[ApiSuiteResponse]]]):
     pass
+
+
+class SuiteReportSummaryResponse(BaseModel):
+    suite_key: str
+    suite_name: Optional[str] = None
+    status: Optional[str] = None
+    created_at: Optional[int] = None
+    updated_at: Optional[int] = None
+    start_time: Optional[int] = None
+    end_time: Optional[int] = None
+    duration_seconds: int = 0
+    duration_display: str = "0m"
+    suite_agent_key: Optional[str] = None
+    suite_agent_name: Optional[str] = None
+    trigger_user_name: Optional[str] = None
+    plan_total: int = 0
+    plan_finished: int = 0
+    case_total: int = 0
+    case_executed: int = 0
+    case_failed: int = 0
+    pass_rate: str = "0.00%"
+    analysis_status: Optional[str] = None
+    analysis_overview_text: Optional[str] = None
+    analysis_category_stats: List[dict] = []
+    analysis_failed_case_count: int = 0
+    analysis_analyzed_case_count: int = 0
+    analysis_unknown_count: int = 0
+    analysis_false_positive_count: int = 0
 
 
 class ApiPlansResponse(BaseModel):
@@ -37,6 +72,20 @@ class ApiPlansResponse(BaseModel):
     status: Optional[str]
     created_at: Optional[int]
     updated_at: Optional[int]
+    analysis_status: Optional[str] = None
+    failed_case_count: Optional[int] = 0
+    rule_hit_count: Optional[int] = 0
+    llm_candidate_count: Optional[int] = 0
+    llm_analyzed_count: Optional[int] = 0
+    llm_skipped_count: Optional[int] = 0
+    unknown_count: Optional[int] = 0
+    false_positive_count: Optional[int] = 0
+    analysis_failed_count: Optional[int] = 0
+    analysis_processed_count: Optional[int] = 0
+    main_failure_category: Optional[str] = None
+    main_failure_count: Optional[int] = 0
+    failure_summary: Optional[str] = None
+    category_stats: Optional[List[dict]] = []
 
 
 class PlansResponse(BaseModel):
