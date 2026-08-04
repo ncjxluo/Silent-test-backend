@@ -9,6 +9,13 @@ from app.core.dependencies import get_current_user
 from app.schemas.base import ApiResponse
 from app.services.systems.users_services import UserService
 from app.schemas.systems.users import UsersResponse,UserRequest,EditUserRequest,DelUserRequest,StatisticsInfoResponse,ChangePasswordRequest
+from app.schemas.systems.agent_token import (
+    AgentTokenListResponse,
+    CreateAgentTokenRequest,
+    CreateAgentTokenResponse,
+    RevokeAgentTokenRequest,
+)
+from app.services.systems.agent_token_service import AgentTokenService
 from app.utils.str_operation_decorator import log_operation
 
 
@@ -49,3 +56,21 @@ async def get_user_statistic(current_user_key: str = Depends(get_current_user)):
     print('进来了')
     info = await UserService.get_user_statistic()
     return ApiResponse(data=info) # type: ignore
+
+
+@router.post("/agent-token/create", response_model=ApiResponse[CreateAgentTokenResponse])
+async def create_agent_token(obj: CreateAgentTokenRequest, current_user_key: str = Depends(get_current_user)):
+    res = await AgentTokenService.create_token(current_user_key, obj.token_name, obj.expires_in)
+    return ApiResponse(data=res)  # type: ignore
+
+
+@router.get("/agent-token/list", response_model=ApiResponse[AgentTokenListResponse])
+async def list_agent_tokens(current_user_key: str = Depends(get_current_user)):
+    res = await AgentTokenService.list_tokens(current_user_key)
+    return ApiResponse(data=res)  # type: ignore
+
+
+@router.post("/agent-token/revoke", response_model=ApiResponse)
+async def revoke_agent_token(obj: RevokeAgentTokenRequest, current_user_key: str = Depends(get_current_user)):
+    res = await AgentTokenService.revoke_token(current_user_key, obj.token_key)
+    return ApiResponse(data=res)  # type: ignore

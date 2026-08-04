@@ -7,7 +7,7 @@
 from fastapi import APIRouter
 from app.api.v1 import auth
 from app.api.v1.dashboard import dashboard
-from app.api.v1.ifaceauto import api_reports, api_manager, api_testcase, api_scan, api_case_template, api_analysis, api_record
+from app.api.v1.ifaceauto import api_reports, api_manager, api_testcase, api_scan, api_case_template, api_analysis, api_record, api_case_ai
 from app.api.v1.agent import agent
 from app.api.v1.systems import users,depts,roles,menus,sys,llm,zentaosuers
 from app.api.v1.message_center import message_channel
@@ -30,6 +30,7 @@ api_router.include_router(api_scan.router, prefix="/api_scan", tags=["api_scan"]
 api_router.include_router(api_case_template.router, prefix="/api_case_template", tags=["api_case_template"])
 api_router.include_router(api_analysis.router, prefix="/api_analysis", tags=["api_analysis"])
 api_router.include_router(api_record.router, prefix="/api_record", tags=["api_record"])
+api_router.include_router(api_case_ai.router, prefix="/api_case_ai", tags=["api_case_ai"])
 api_router.include_router(agent.router, prefix="/agent", tags=["agent"])
 api_router.include_router(users.router, prefix="/systems", tags=["systems"])
 api_router.include_router(depts.router, prefix="/systems", tags=["systems"])

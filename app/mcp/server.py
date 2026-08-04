@@ -14,6 +14,8 @@ from typing import Any, Optional
 
 from app.dao.ifaceauto.api_reports import ApiReportsDao
 from app.services.ifaceauto.api_analysis_service import ApiAnalysisService
+from app.services.ifaceauto.api_case_ai_service import ApiCaseAiService
+from app.services.systems.agent_token_service import AgentTokenService
 
 # 全局标记
 # _mcp_setup_done = False
@@ -64,6 +66,50 @@ async def _get_case_steps(suite_key: str, plan_key: str, case_key: str) -> list[
 
 
 # ================== 定义工具 ==================
+@mcp.tool()
+async def mcp_whoami(agent_token: str):
+    """校验 STR Agent Token，并返回对应用户信息。用于验证 Agent 是否能代表用户访问 STR。"""
+    return await AgentTokenService.resolve_token(agent_token)
+
+
+@mcp.tool()
+async def get_ai_case_session(agent_token: str, session_key: str):
+    """根据 STR Agent Token 和 AI 写用例 session_key 返回本次生成会话上下文。"""
+    return await ApiCaseAiService.get_session_by_agent(agent_token, session_key)
+
+
+@mcp.tool()
+async def search_api_docs(
+    agent_token: str,
+    session_key: str,
+    keyword: str = "",
+    method: str = "",
+    path: str = "",
+    limit: int = 20,
+):
+    """在 AI 写用例会话绑定的接口中心项目/分支内搜索接口文档，供 Agent 做置信度匹配。"""
+    return await ApiCaseAiService.search_api_docs_by_agent(
+        agent_token,
+        session_key,
+        keyword,
+        method,
+        path,
+        limit,
+    )
+
+
+@mcp.tool()
+async def get_api_doc_detail(agent_token: str, session_key: str, doc_key: str):
+    """根据 doc_key 获取单个接口文档详情，范围限制在 AI 写用例会话绑定的接口中心项目/分支内。"""
+    return await ApiCaseAiService.get_api_doc_detail_by_agent(agent_token, session_key, doc_key)
+
+
+@mcp.tool()
+async def submit_ai_case_draft(agent_token: str, session_key: str, draft: dict):
+    """提交 Agent 生成的接口自动化用例骨架草稿。平台会校验 doc_key 归属和步骤结构，暂不直接生成最终用例。"""
+    return await ApiCaseAiService.submit_ai_case_draft_by_agent(agent_token, session_key, draft)
+
+
 @mcp.tool()
 async def api_report_list_suites(limit: int = 20):
     """列出接口自动化报告任务。返回最近的 suite_key、suite_name、状态和进度，供后续查询计划使用。"""

@@ -28,6 +28,8 @@ from app.models.str_api_debug_record import StrApiDebugRecord
 from app.models.str_api_record_session import StrApiRecordSession
 from app.models.str_api_record_request import StrApiRecordRequest
 from app.models.str_api_doc_param_record import StrApiDocParamRecord
+from app.models.str_agent_token import StrAgentToken
+from app.models.str_ai_case_session import StrAiCaseSession
 
 async def init_db():
     """
