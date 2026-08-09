@@ -78,7 +78,7 @@ async def submit_zentao(obj:SubmitZentaoRequest, current_user_key: str = Depends
     #     51: "ADB-PostgreSQL", 52: "YashanDB"
     # }
     print(obj.case_data)
-    res = await ApiReportsService.submit_zentao(obj.case_data, obj.plan_name, current_user_key)
+    res = await ApiReportsService.submit_zentao(obj.suite_key, obj.plan_key, obj.case_data, obj.plan_name, current_user_key)
     # res = {}
     return ApiResponse(data=res) # type: ignore
 

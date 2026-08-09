@@ -133,6 +133,7 @@ class CaseResponse(BaseModel):
     case_status: Optional[str]
     sql: Optional[str] = None
     remarks: Optional[str]
+    sum_zentao_status: Optional[str] = None
     ai_analysis_status: Optional[str] = None
     ai_failure_category: Optional[str] = None
     ai_summary: Optional[str] = None
@@ -157,10 +158,10 @@ class EditCaseRequest(BaseModel):
 
 
 class SubmitZentaoRequest(BaseModel):
+    suite_key: str
+    plan_key: str
     case_data: dict
     plan_name: str
-    # suite_key: str
-    # plan_key: str
 
 class MonitorReportRequest(BaseModel):
 

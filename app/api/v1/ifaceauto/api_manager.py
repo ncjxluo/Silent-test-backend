@@ -38,7 +38,10 @@ router = APIRouter()
 
 @router.post("/add_api_project",response_model=ApiResponse)
 async def add_api_project(obj:AddApiProjectRequest, current_user_key: str = Depends(get_current_user)):
-    res = await ApiManagerService.add_api_project(obj.project_name,obj.project_desc,current_user_key)
+    res = await ApiManagerService.add_api_project(
+        obj.project_name, obj.project_desc, current_user_key,
+        obj.zentao_product_id, obj.zentao_product_name
+    )
     return ApiResponse(data=res) # type: ignore
 
 @router.get("/get_api_projects",response_model=ApiResponse[List[ApiProjectResponse]])
@@ -49,7 +52,10 @@ async def get_api_projects(current_user_key: str = Depends(get_current_user)):
 
 @router.post("/edit_api_project",response_model=ApiResponse)
 async def edit_api_project(obj:EditApiProjectRequest, current_user_key: str = Depends(get_current_user)):
-    res = await ApiManagerService.edit_api_project(obj.project_key,obj.project_name,obj.project_desc)
+    res = await ApiManagerService.edit_api_project(
+        obj.project_key, obj.project_name, obj.project_desc,
+        obj.zentao_product_id, obj.zentao_product_name
+    )
     return ApiResponse(data=res) # type: ignore
 
 @router.post("/del_api_project",response_model=ApiResponse)

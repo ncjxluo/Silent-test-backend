@@ -52,13 +52,16 @@ class ApiManagerDao:
 
 
     @staticmethod
-    async def add_api_project(project_key:str, project_name: str, project_desc: str, user_key: str) -> dict:
+    async def add_api_project(project_key:str, project_name: str, project_desc: str, user_key: str,
+                              zentao_product_id: str = None, zentao_product_name: str = None) -> dict:
         try:
             async with async_session() as session:
                 api_project = StrApiProject(
                     project_key = project_key,
                     project_name = project_name,
                     project_desc = project_desc,
+                    zentao_product_id=zentao_product_id,
+                    zentao_product_name=zentao_product_name,
                     user_key = user_key
                 )
                 session.add(api_project)
@@ -68,7 +71,8 @@ class ApiManagerDao:
             return {"msg": "新增失败"}
 
     @staticmethod
-    async def edit_api_project(project_key: str, project_name: str, project_desc: str) -> dict:
+    async def edit_api_project(project_key: str, project_name: str, project_desc: str,
+                               zentao_product_id: str = None, zentao_product_name: str = None) -> dict:
         try:
             async with async_session() as session:
                 u_sql = update(StrApiProject).where(
@@ -76,6 +80,8 @@ class ApiManagerDao:
                 ).values(
                     project_name=project_name,
                     project_desc=project_desc,
+                    zentao_product_id=zentao_product_id,
+                    zentao_product_name=zentao_product_name,
                 )
                 await session.execute(u_sql)
                 await session.commit()
@@ -120,6 +126,18 @@ class ApiManagerDao:
             result = await session.execute(quary)
             res_data = result.scalars().all()
         return res_data
+
+    @staticmethod
+    async def get_api_project(project_key: str):
+        async with async_session() as session:
+            query = select(StrApiProject).where(
+                and_(
+                    StrApiProject.project_key == project_key,
+                    StrApiProject.is_delete == 0
+                )
+            )
+            result = await session.execute(query)
+            return result.scalar_one_or_none()
 
     @staticmethod
     async def add_api_branch(project_key: str, branch_key: str, branch_name: str, is_default: int) -> dict:

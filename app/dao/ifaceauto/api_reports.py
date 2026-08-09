@@ -208,6 +208,19 @@ class ApiReportsDao:
         return plans
 
     @staticmethod
+    async def get_test_plan(suite_key: str, plan_key: str):
+        async with async_session() as session:
+            result = await session.execute(
+                select(StrTestPlan).where(
+                    and_(
+                        StrTestPlan.suite_key == suite_key,
+                        StrTestPlan.plan_key == plan_key
+                    )
+                )
+            )
+            return result.scalar_one_or_none()
+
+    @staticmethod
     async def get_all_plans_new(suite_key: str, current_page: int, current_count: int, plan_name:str):
         async with async_session() as session:
             subquery = select(StrTestPlan.id,
@@ -600,6 +613,7 @@ class ApiReportsDao:
                         "case_key": row.case_key,
                         "raw_case_status": row.case_status,
                         "remarks": row.remarks,
+                        "sum_zentao_status": row.sum_zentao_status,
                         "created_at": row.created_at,
                         "updated_at": row.updated_at,
                         "ai_analysis_status": ai_status,
@@ -665,6 +679,25 @@ class ApiReportsDao:
                         StrTestCase.plan_key == plan_key,
                         StrTestCase.case_key == case_key
                     )).values(**values)
+                )
+                await session.commit()
+            return {"msg": "更新成功"}
+        except Exception as e:
+            return {"msg": "更新失败"}
+
+    @staticmethod
+    async def update_case_zentao_status(suite_key: str, plan_key: str, case_key: str, sum_zentao_status: str):
+        try:
+            async with async_session() as session:
+                await session.execute(
+                    update(StrTestCase).where(and_(
+                        StrTestCase.suite_key == suite_key,
+                        StrTestCase.plan_key == plan_key,
+                        StrTestCase.case_key == case_key
+                    )).values(
+                        sum_zentao_status=sum_zentao_status,
+                        updated_at=int(datetime.now().timestamp() * 1000)
+                    )
                 )
                 await session.commit()
             return {"msg": "更新成功"}

@@ -23,6 +23,8 @@ class StrTestPlan(SQLModel, table=True):
     plan_name: str = Field(max_length=100, description="测试计划的名字")
     case_content:str = Field(sa_type=TEXT, description="用例的xml")
     doc_content:str = Field(sa_type=TEXT, description="接口的yaml列表")
+    zentao_product_id: Optional[str] = Field(max_length=100, default=None, description="执行计划对应禅道产品ID")
+    zentao_product_name: Optional[str] = Field(max_length=200, default=None, description="执行计划对应禅道产品名称")
     plan_task_sum: Optional[str] = Field(max_length=20, default="0", description="测试任务的总数量")
     status: str = Field(max_length=20, description="测试计划的状态")
     created_at: int = Field(default_factory=lambda: int(datetime.now().timestamp() * 1000))

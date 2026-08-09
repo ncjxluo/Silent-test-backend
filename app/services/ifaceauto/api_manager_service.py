@@ -39,9 +39,13 @@ class ApiManagerService:
         return default
 
     @staticmethod
-    async def add_api_project(project_name: str, project_desc: str, user_key:str):
+    async def add_api_project(project_name: str, project_desc: str, user_key:str,
+                              zentao_product_id: str = None, zentao_product_name: str = None):
         project_key = str(uuid.uuid4())
-        data = await ApiManagerDao.add_api_project(project_key, project_name, project_desc, user_key)
+        data = await ApiManagerDao.add_api_project(
+            project_key, project_name, project_desc, user_key,
+            zentao_product_id, zentao_product_name
+        )
         return data
 
     @staticmethod
@@ -50,8 +54,12 @@ class ApiManagerService:
         return api_projects
 
     @staticmethod
-    async def edit_api_project(project_key: str, project_name: str, project_desc: str):
-        data = await ApiManagerDao.edit_api_project(project_key, project_name, project_desc)
+    async def edit_api_project(project_key: str, project_name: str, project_desc: str,
+                               zentao_product_id: str = None, zentao_product_name: str = None):
+        data = await ApiManagerDao.edit_api_project(
+            project_key, project_name, project_desc,
+            zentao_product_id, zentao_product_name
+        )
         return data
 
     @staticmethod

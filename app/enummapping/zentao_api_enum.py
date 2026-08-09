@@ -35,7 +35,7 @@ class ZentaoApiEnum(Enum):
     DELETE_TEST_CASE = ("DELETE", "/zentao/api.php/v1/testcases/{case_id}")
 
     # 提交bug
-    CREATE_BUG = ("POST", "/zentao/api.php/v1/products/20/bugs")
+    CREATE_BUG = ("POST", "/zentao/api.php/v1/products/{product_id}/bugs")
 
     # 获取需求详情
     GET_STORY_DETAIL = ("GET", "/zentao/api.php/v1/stories/{story_id}")

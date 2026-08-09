@@ -241,6 +241,7 @@ class ApiReportsService:
                 "case_key": ck,
                 "raw_case_status": None,
                 "remarks": None,
+                "sum_zentao_status": "未提交",
                 "created_at": None,
                 "updated_at": None,
             })
@@ -387,9 +388,16 @@ class ApiReportsService:
         return res
 
     @staticmethod
-    async def submit_zentao(case_data: dict, plan_name: str, user_key: str):
+    async def submit_zentao(suite_key: str, plan_key: str, case_data: dict, plan_name: str, user_key: str):
         # print(case_data)
+        test_plan = await ApiReportsDao.get_test_plan(suite_key, plan_key)
+        if not test_plan:
+            return {"msg": "未找到对应执行计划"}
+        if is_empty(test_plan.zentao_product_id):
+            return {"msg": "当前接口项目未绑定禅道产品，无法提交Bug"}
         zentao_user = await ZentaoUserDao.get_zentao_one_user(user_key)
+        if not zentao_user:
+            return {"msg": "当前用户未绑定禅道账号，无法提交Bug"}
         base_url = "https://api.deepseek.com/"
         system_prompt = """你是一个专业的测试工程师，请将以下自动化测试数据转换为禅道Bug报告格式。
             你只需要提取步骤（第一步:通过|失败，第二步...），结果，期望, 严格按照{"title": "","content":{"step":"","result":"","expect":""}} 的格式，
@@ -440,5 +448,10 @@ class ApiReportsService:
         }
         z_client = ZentaoClient(zentao_user[0].get("zentao_username"), zentao_user[0].get("zentao_password"))
         token = await z_client.get_token()
-        bug_res = await z_client.create_bug(token, json_data)
+        bug_res = await z_client.create_bug(token, test_plan.zentao_product_id, json_data)
+        if bug_res.get("msg") == "创建bug成功" and case_data.get("case_key"):
+            await ApiReportsDao.update_case_zentao_status(
+                suite_key, plan_key, case_data.get("case_key"), "已提交"
+            )
+            bug_res["sum_zentao_status"] = "已提交"
         return bug_res

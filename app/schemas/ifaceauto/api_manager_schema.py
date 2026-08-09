@@ -14,12 +14,16 @@ from app.schemas.base_res_model import BaseResponseModel
 class AddApiProjectRequest(BaseModel):
     project_name: str
     project_desc: Optional[str]
+    zentao_product_id: Optional[str] = None
+    zentao_product_name: Optional[str] = None
 
 
 class EditApiProjectRequest(BaseModel):
     project_key: str
     project_name: str
     project_desc: Optional[str]
+    zentao_product_id: Optional[str] = None
+    zentao_product_name: Optional[str] = None
 
 class DelApiProjectRequest(BaseModel):
     project_key: str
@@ -29,6 +33,8 @@ class ApiProjectResponse(BaseResponseModel):
     project_key: Optional[str]
     project_name: Optional[str]
     project_desc: Optional[str]
+    zentao_product_id: Optional[str]
+    zentao_product_name: Optional[str]
     user_key: Optional[str]
     created_at: Optional[datetime]
 

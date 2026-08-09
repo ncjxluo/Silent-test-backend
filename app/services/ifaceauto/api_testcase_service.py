@@ -308,6 +308,10 @@ class ApiTestCaseService:
             if missing_case_keys:
                 return {"msg": f"存在 {len(missing_case_keys)} 条用例已不存在或未同步到当前分支"}
 
+            api_project = await ApiManagerDao.get_api_project(api_project_key)
+            zentao_product_id = api_project.zentao_product_id if api_project else None
+            zentao_product_name = api_project.zentao_product_name if api_project else None
+
             plans = []
             task_key = str(uuid.uuid4())
             for case_key in case_keys:
@@ -331,6 +335,8 @@ class ApiTestCaseService:
                         plan_name=task.case_name,
                         case_content=task.case_content,
                         doc_content=json.dumps(api_list, ensure_ascii=False),
+                        zentao_product_id=zentao_product_id,
+                        zentao_product_name=zentao_product_name,
                         status='ready'
                     )
                 )

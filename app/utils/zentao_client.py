@@ -140,13 +140,13 @@ class ZentaoClient:
             return {"status": "error", "results": None, "message": "获取用例执行结果失败"}
 
 
-    async def create_bug(self, token, json_data):
-        """创建用例"""
+    async def create_bug(self, token, product_id, json_data):
+        """提交bug"""
         try:
 
             headers = {"Token": token}
             create_case_api = ZentaoApiEnum.CREATE_BUG.value
-            url = f'{self.base_url}{create_case_api[1]}'
+            url = f'{self.base_url}{create_case_api[1].format(product_id=product_id)}'
             print(f"认证{token}")
             print(f"提交数据{json_data}")
             async with httpx.AsyncClient() as client:
