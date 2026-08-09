@@ -212,6 +212,105 @@ class ApiManagerService:
         return res
 
     @staticmethod
+    def _normalize_param_path(path: Optional[str]) -> str:
+        if not path:
+            return ""
+        return re.sub(r"\[\d+\]|\[\]", "", path).strip(".")
+
+    @staticmethod
+    def _write_param_tree_value(
+        params: List[Dict[str, Any]],
+        value: Any,
+        param_node_id: Optional[str] = None,
+        param_path: Optional[str] = None,
+        parent_path: str = "",
+    ) -> bool:
+        target_path = ApiManagerService._normalize_param_path(param_path)
+        for item in params or []:
+            if not isinstance(item, dict):
+                continue
+            name = str(item.get("name") or "")
+            current_path = f"{parent_path}.{name}" if parent_path and name else name
+            if param_node_id and str(item.get("id") or "") == str(param_node_id):
+                item["example"] = value
+                return True
+            if target_path and current_path == target_path:
+                item["example"] = value
+                return True
+            children = item.get("children")
+            if isinstance(children, list) and ApiManagerService._write_param_tree_value(
+                children,
+                value,
+                param_node_id,
+                target_path,
+                current_path,
+            ):
+                return True
+        return False
+
+    @staticmethod
+    def _safe_json_loads(value: Any, default: Any):
+        if value in [None, ""]:
+            return default
+        if isinstance(value, (list, dict)):
+            return value
+        try:
+            return json.loads(value)
+        except Exception:
+            return default
+
+    @staticmethod
+    async def write_api_param_value(
+        doc_key: str,
+        param_scope: str,
+        param_node_id: Optional[str],
+        param_path: Optional[str],
+        value: Any,
+        current_user_key: str,
+    ):
+        api_doc = await ApiManagerDao.get_api_doc_by_key(doc_key)
+        if api_doc is None:
+            return {"msg": "接口文档不存在"}
+
+        scope = (param_scope or "req").lower()
+        req_params = ApiManagerService._safe_json_loads(api_doc.doc_req_params, [])
+        res_params = ApiManagerService._safe_json_loads(api_doc.doc_res_params, [])
+        target_params = req_params if scope == "req" else res_params
+
+        if not ApiManagerService._write_param_tree_value(target_params, value, param_node_id, param_path):
+            return {"msg": "未找到目标参数"}
+
+        req_content_type = ApiManagerService.normalize_content_type(api_doc.doc_req_content_type)
+        res_content_type = ApiManagerService.normalize_content_type(api_doc.doc_res_content_type)
+        swagger_yml = ApiManagerService.build_swagger_yaml(
+            api_doc.doc_name,
+            api_doc.doc_operationId,
+            api_doc.doc_method,
+            api_doc.doc_path,
+            api_doc.doc_desc,
+            req_params,
+            req_content_type,
+            res_content_type,
+            res_params,
+            "7.0.0",
+            current_user_key,
+        )
+        res = await ApiManagerDao.update_api_param_value(
+            doc_key,
+            json.dumps(req_params, ensure_ascii=False),
+            json.dumps(res_params, ensure_ascii=False),
+            swagger_yml,
+        )
+        return {
+            **res,
+            "doc_key": doc_key,
+            "param_scope": scope,
+            "param_node_id": param_node_id,
+            "param_path": param_path,
+            "value": value,
+        }
+
+    @staticmethod
     def _build_request_body_properties(params: Optional[List[Dict[str, Any]]]) -> tuple[Dict[str, Any], List[str]]:
         """
         将请求参数树递归转换为 OpenAPI properties。

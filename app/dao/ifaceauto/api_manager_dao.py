@@ -4,6 +4,7 @@
 # @File    : api_manager_dao.py
 # @Description :
 import uuid
+from datetime import datetime
 
 from sqlalchemy.sql.functions import count
 from app.core.db import async_session
@@ -517,6 +518,28 @@ class ApiManagerDao:
         except Exception as e:
             print(e)
             return {"msg": "编辑失败"}
+
+    @staticmethod
+    async def update_api_param_value(doc_key: str, doc_req_params: str, doc_res_params: str, doc_content: str) -> dict:
+        try:
+            async with async_session() as session:
+                u_sql = update(StrApiDocument).where(
+                    and_(
+                        StrApiDocument.doc_key == doc_key,
+                        StrApiDocument.is_delete == 0,
+                    )
+                ).values(
+                    doc_req_params=doc_req_params,
+                    doc_res_params=doc_res_params,
+                    doc_content=doc_content,
+                    updated_at=datetime.now(),
+                )
+                await session.execute(u_sql)
+                await session.commit()
+            return {"msg": "写回成功"}
+        except Exception as e:
+            print(e)
+            return {"msg": "写回失败"}
 
     @staticmethod
     async def del_api(doc_key: str) -> dict:

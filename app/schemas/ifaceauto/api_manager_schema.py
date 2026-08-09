@@ -5,7 +5,7 @@
 # @Description :
 
 from pydantic import BaseModel
-from typing import Optional,Dict,List,Union
+from typing import Optional,Dict,List,Union,Any
 from pydantic import RootModel
 from datetime import datetime
 from app.schemas.base_res_model import BaseResponseModel
@@ -170,6 +170,13 @@ class ManageApiRequest(BaseModel):
     version: str
     author: str
     doc_req_required: Optional[List] = None
+
+class WriteApiParamValueRequest(BaseModel):
+    doc_key: str
+    param_scope: str = "req"
+    param_node_id: Optional[str] = None
+    param_path: Optional[str] = None
+    value: Any
 
 class CopyApiRequest(BaseModel):
     project_key: str

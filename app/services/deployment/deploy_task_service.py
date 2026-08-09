@@ -288,7 +288,7 @@ EOF"""
             if not is_empty(deploy_cmd):
                 print("最终的命令执行了")
                 await StrLogDao.append_deploy_task_log(task_id, "96", "正在执行部署后命令", "running")
-                await ssh_client.run(deploy_cmd)
+                await ssh_client.run(f"cd {deployment_path} && {deploy_cmd}")
             if DeployTaskService.can_send_message(message_config, ["部署后", "部署前后"], disable_wechat_notify):
                 await StrLogDao.append_deploy_task_log(task_id, "98", "正在发送部署后通知", "running")
                 send_content = DeployTaskService.build_params_dict(message_config.get("end_content"), apps, app_product_line, virtual_name)

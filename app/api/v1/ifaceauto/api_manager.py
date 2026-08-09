@@ -27,6 +27,7 @@ from app.schemas.ifaceauto.api_manager_schema import (
     DelEnvRequest,
     ApiDebugRequest,
     ManageApiRequest,
+    WriteApiParamValueRequest,
     CopyApiRequest,
     DelApiRequest,
     ApiDocResponse
@@ -149,6 +150,18 @@ async def manage_api(obj:ManageApiRequest, current_user_key: str = Depends(get_c
         obj.apiParams, obj.apiParamsFdata, obj.apiParamsJson, obj.debug_json_params,
         obj.req_content_type, obj.res_content_type, obj.apiResResult, obj.version, obj.author,
         obj.doc_req_required
+    )
+    return ApiResponse(data=res) # type: ignore
+
+@router.post("/write_api_param_value",response_model=ApiResponse)
+async def write_api_param_value(obj:WriteApiParamValueRequest, current_user_key: str = Depends(get_current_user)):
+    res = await ApiManagerService.write_api_param_value(
+        obj.doc_key,
+        obj.param_scope,
+        obj.param_node_id,
+        obj.param_path,
+        obj.value,
+        current_user_key,
     )
     return ApiResponse(data=res) # type: ignore
 
