@@ -36,16 +36,28 @@ class FunctCaseService:
 
     @staticmethod
     async def add_funct_case_project(funct_project_name: str, funct_project_desc: str,
-                                      is_default: int) -> dict:
+                                      is_default: int, zentao_product_id: str, zentao_product_name: str) -> dict:
         project_key = str(uuid.uuid4())
-        data = await FunctTestCaseDao.add_funct_case_project(project_key, funct_project_name, funct_project_desc, is_default)
+        data = await FunctTestCaseDao.add_funct_case_project(
+            project_key, funct_project_name, funct_project_desc, is_default,
+            zentao_product_id, zentao_product_name,
+        )
         return data
 
     @staticmethod
     async def edit_funct_case_project(funct_project_key: str, funct_project_name: str, funct_project_desc: str,
-                                      is_default: int) -> dict:
-        data = await FunctTestCaseDao.edit_funct_case_project(funct_project_key, funct_project_name, funct_project_desc,
-                                                             is_default)
+                                      is_default: int, zentao_product_id: str, zentao_product_name: str) -> dict:
+        project = await FunctTestCaseDao.get_funct_case_project_by_key(funct_project_key)
+        if not project:
+            return {"msg": "项目不存在"}
+        if str(project.zentao_product_id or "") != str(zentao_product_id or ""):
+            case_count = await FunctTestCaseDao.count_funct_cases_by_project(funct_project_key)
+            if case_count > 0:
+                return {"msg": "项目已有功能用例，不能修改禅道产品绑定"}
+        data = await FunctTestCaseDao.edit_funct_case_project(
+            funct_project_key, funct_project_name, funct_project_desc, is_default,
+            zentao_product_id, zentao_product_name,
+        )
         return data
 
     @staticmethod
@@ -117,6 +129,20 @@ class FunctCaseService:
 
     @staticmethod
     async def add_funct_case(funct_cases_list: List[dict], user_key: str) -> dict:
+        product_cache = {}
+        for item in funct_cases_list:
+            project_key = item.get("funct_project_key")
+            if not project_key:
+                return {"msg": "新增失败：缺少功能项目"}
+            if project_key not in product_cache:
+                project = await FunctTestCaseDao.get_funct_case_project_by_key(project_key)
+                if not project:
+                    return {"msg": "新增失败：功能项目不存在"}
+                if not project.zentao_product_id:
+                    return {"msg": "新增失败：当前功能项目未绑定禅道产品"}
+                product_cache[project_key] = project.zentao_product_id
+            # 产品归属由功能项目统一决定，忽略客户端传入的值。
+            item["funct_case_belong_to_product"] = product_cache[project_key]
         res = await FunctTestCaseDao.add_funct_case(funct_cases_list, user_key)
         final_case_keys = [
             item.get("funct_case_key") for item in funct_cases_list
@@ -261,7 +287,9 @@ class FunctCaseService:
                     before_status=before_status, after_status=case.zentao_sync_status,
                 )
             return {"funct_case_key": case.funct_case_key, "sync_status": case.zentao_sync_status, "message": "非定稿用例无需同步", "result": "skip"}
-        if not case.funct_case_belong_to_product:
+        project = await FunctTestCaseDao.get_funct_case_project_by_key(case.funct_project_key)
+        product_id = project.zentao_product_id if project else None
+        if not product_id:
             await FunctTestCaseDao.update_zentao_sync_result(
                 case.funct_case_key,
                 sync_status=FunctCaseService.SYNC_STATUS_FAILED,
@@ -306,7 +334,7 @@ class FunctCaseService:
         payload = FunctCaseService._build_zentao_case_payload(case)
         try:
             if case.inherit_status == "inherited" or not case.latest_zentao_case_id:
-                sync_response = await z_client.create_test_case(token, case.funct_case_belong_to_product, payload)
+                sync_response = await z_client.create_test_case(token, product_id, payload)
                 latest_case_id = FunctCaseService._extract_zentao_case_id(sync_response)
                 if not latest_case_id:
                     raise ValueError(sync_response.get("message") if isinstance(sync_response, dict) else "创建禅道用例失败")
@@ -558,15 +586,33 @@ class FunctCaseService:
         return {"products": products.get("products")}
 
     @staticmethod
-    async def get_zentao_stories(user_key: str):
+    def _extract_story_product_id(story: dict):
+        for key in ("product_id", "productId", "productID", "product"):
+            value = story.get(key)
+            if isinstance(value, dict):
+                value = value.get("id") or value.get("product_id") or value.get("productId")
+            if value not in (None, ""):
+                return str(value)
+        return None
+
+    @staticmethod
+    async def get_zentao_stories(user_key: str, funct_project_key: str):
         try:
+            project = await FunctTestCaseDao.get_funct_case_project_by_key(funct_project_key)
+            if not project:
+                return {"requirements": [], "msg": "功能项目不存在"}
+            if not project.zentao_product_id:
+                return {"requirements": [], "msg": "当前功能项目未绑定禅道产品"}
             zentao_user = await ZentaoUserDao.get_zentao_one_user(user_key)
             z_client = ZentaoClient(zentao_user[0].get("zentao_username"), zentao_user[0].get("zentao_password"))
             token = await z_client.get_token()
             stories = await z_client.get_stories(token)
-            # print("✅ 禅道原始返回:", stories)
-            # requirements_list = list(stories.get("requirements").values())[:100]
-            return {"requirements": stories}
+            requirements = [
+                story for story in stories
+                if isinstance(story, dict)
+                and FunctCaseService._extract_story_product_id(story) == str(project.zentao_product_id)
+            ]
+            return {"requirements": requirements}
         except Exception as e:
             print("❌ 禅道获取需求列表异常:", e)
             return {"requirements": []}

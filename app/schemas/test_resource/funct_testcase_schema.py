@@ -14,6 +14,8 @@ class AddFunctCaseProjectRequest(BaseModel):
     funct_project_name: str
     funct_project_desc: str
     is_default: int
+    zentao_product_id: str
+    zentao_product_name: str
 
 
 class FunctCaseProjectItem(BaseModel):
@@ -21,6 +23,8 @@ class FunctCaseProjectItem(BaseModel):
     funct_project_name: str
     funct_project_desc: str
     is_default: int
+    zentao_product_id: Optional[str] = None
+    zentao_product_name: Optional[str] = None
 
 
 class FunctCaseProjectResponse(BaseModel):
@@ -36,6 +40,8 @@ class EditFunctCaseProjectRequest(BaseModel):
     funct_project_name: str
     funct_project_desc: str
     is_default: int
+    zentao_product_id: str
+    zentao_product_name: str
 
 
 class FunctCaseBranchItem(BaseModel):

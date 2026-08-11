@@ -131,7 +131,8 @@ class FunctTestCaseDao:
         return version.case_version_key
 
     @staticmethod
-    async def add_funct_case_project(funct_project_key: str, funct_project_name: str, funct_project_desc: str, is_default: int) -> dict:
+    async def add_funct_case_project(funct_project_key: str, funct_project_name: str, funct_project_desc: str,
+                                     is_default: int, zentao_product_id: str, zentao_product_name: str) -> dict:
         try:
             async with async_session() as session:
                 funct_project = StrFunctProject(
@@ -139,6 +140,8 @@ class FunctTestCaseDao:
                     funct_project_name=funct_project_name,
                     funct_project_desc=funct_project_desc,
                     is_default=is_default,
+                    zentao_product_id=zentao_product_id,
+                    zentao_product_name=zentao_product_name,
                 )
                 session.add(funct_project)
                 await session.commit()
@@ -148,7 +151,7 @@ class FunctTestCaseDao:
 
     @staticmethod
     async def edit_funct_case_project(funct_project_key: str, funct_project_name: str, funct_project_desc: str,
-                                     is_default: int) -> dict:
+                                     is_default: int, zentao_product_id: str, zentao_product_name: str) -> dict:
         try:
             async with async_session() as session:
                 e_sql = update(StrFunctProject).where(
@@ -157,6 +160,8 @@ class FunctTestCaseDao:
                     funct_project_name=funct_project_name,
                     funct_project_desc=funct_project_desc,
                     is_default=is_default,
+                    zentao_product_id=zentao_product_id,
+                    zentao_product_name=zentao_product_name,
                     is_delete=0
                 )
                 await session.execute(e_sql)
@@ -186,10 +191,32 @@ class FunctTestCaseDao:
             query = select(StrFunctProject.funct_project_key,
                            StrFunctProject.funct_project_name,
                            StrFunctProject.funct_project_desc,
-                           StrFunctProject.is_default).where(StrFunctProject.is_delete == 0).order_by(StrFunctProject.id)
+                           StrFunctProject.is_default,
+                           StrFunctProject.zentao_product_id,
+                           StrFunctProject.zentao_product_name).where(StrFunctProject.is_delete == 0).order_by(StrFunctProject.id)
             result = await session.execute(query)
             funct_project = result.mappings().all()
         return funct_project
+
+    @staticmethod
+    async def get_funct_case_project_by_key(funct_project_key: str):
+        async with async_session() as session:
+            query = select(StrFunctProject).where(and_(
+                StrFunctProject.funct_project_key == funct_project_key,
+                StrFunctProject.is_delete == 0,
+            ))
+            result = await session.execute(query)
+            return result.scalars().first()
+
+    @staticmethod
+    async def count_funct_cases_by_project(funct_project_key: str) -> int:
+        async with async_session() as session:
+            query = select(func.count(StrFunctCase.funct_case_key)).where(and_(
+                StrFunctCase.funct_project_key == funct_project_key,
+                StrFunctCase.is_delete == 0,
+            ))
+            result = await session.execute(query)
+            return int(result.scalar() or 0)
 
     @staticmethod
     async def get_funct_case_branch(funct_project_key: str) -> dict:
@@ -349,7 +376,6 @@ class FunctTestCaseDao:
                 case.funct_case_precondition = funct_case.get("funct_case_precondition")
                 case.funct_case_step = FunctTestCaseDao._json_text(funct_case.get("funct_case_step"))
                 case.funct_case_status = funct_case.get("funct_case_status") or case.funct_case_status
-                case.funct_case_belong_to_product = funct_case.get("funct_case_belong_to_product")
                 case.funct_case_belong_to_story = funct_case.get("funct_case_belong_to_story")
                 case.updated_by = user_key
                 case.updated_at = datetime.now()
