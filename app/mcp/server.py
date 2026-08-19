@@ -16,6 +16,7 @@ from app.dao.ifaceauto.api_reports import ApiReportsDao
 from app.services.ifaceauto.api_analysis_service import ApiAnalysisService
 from app.services.ifaceauto.api_case_ai_service import ApiCaseAiService
 from app.services.systems.agent_token_service import AgentTokenService
+from app.services.test_resource.funct_case_agent_service import FunctCaseAgentService
 
 # 全局标记
 # _mcp_setup_done = False
@@ -108,6 +109,96 @@ async def get_api_doc_detail(agent_token: str, session_key: str, doc_key: str):
 async def submit_ai_case_draft(agent_token: str, session_key: str, draft: dict):
     """提交 Agent 生成的接口自动化用例骨架草稿。平台会校验 doc_key 归属和步骤结构，暂不直接生成最终用例。"""
     return await ApiCaseAiService.submit_ai_case_draft_by_agent(agent_token, session_key, draft)
+
+
+@mcp.tool()
+async def list_funct_case_targets(agent_token: str):
+    """列出功能用例项目及其 master 分支下的模块目录。Agent 只能推送至已有 master 分支。"""
+    return await FunctCaseAgentService.list_funct_case_targets_by_agent(agent_token)
+
+
+@mcp.tool()
+async def get_requirement_context(agent_token: str, story_id: str):
+    """按禅道需求号获取最小需求正文（id/title/spec）、STR 需求锁定快照、历史用例和可匹配的功能项目；读取操作不保存快照。"""
+    return await FunctCaseAgentService.get_requirement_context_by_agent(agent_token, story_id)
+
+
+@mcp.tool()
+async def search_functional_case_history(
+        agent_token: str,
+        story_id: Optional[str] = None,
+        keyword: Optional[str] = None,
+        funct_project_key: Optional[str] = None,
+        include_versions: bool = False,
+        limit: int = 20,
+):
+    """查询 STR 中的历史功能用例。优先按需求号精确查找，也支持按标题/需求号关键词检索。"""
+    return await FunctCaseAgentService.search_functional_case_history_by_agent(
+        agent_token,
+        story_id=story_id,
+        keyword=keyword,
+        funct_project_key=funct_project_key,
+        include_versions=include_versions,
+        limit=limit,
+    )
+
+
+@mcp.tool()
+async def recommend_funct_modules(
+        agent_token: str,
+        story_id: str,
+        funct_project_key: str,
+):
+    """基于同需求历史用例推荐 master 分支中的功能模块。只返回候选和依据，不会自动创建模块或保存用例。"""
+    return await FunctCaseAgentService.recommend_funct_modules_by_agent(
+        agent_token,
+        story_id,
+        funct_project_key,
+    )
+
+
+@mcp.tool()
+async def create_funct_module(
+        agent_token: str,
+        funct_project_key: str,
+        funct_folder_name: str,
+        funct_folder_parent_key: str = "0",
+):
+    """在项目已有 master 分支下创建功能模块。仅在用户明确确认新建模块后调用。"""
+    return await FunctCaseAgentService.create_funct_module_by_agent(
+        agent_token,
+        funct_project_key,
+        funct_folder_name,
+        funct_folder_parent_key,
+    )
+
+
+@mcp.tool()
+async def upload_case_set_attachment(
+        agent_token: str,
+        file_name: str,
+        mime_type: str,
+        content_base64: str,
+):
+    """上传 Agent 生成的 XMind、图片等附件，返回 storage_url；再将该地址放入发布 payload 的 attachments。"""
+    return await FunctCaseAgentService.upload_case_set_attachment_by_agent(
+        agent_token,
+        file_name,
+        mime_type,
+        content_base64,
+    )
+
+
+@mcp.tool()
+async def publish_requirement_case_set(agent_token: str, payload: dict):
+    """用户明确确认后发布需求用例集。STR 会按 payload.requirement.source_id 实时读取禅道需求并固化快照；cases[].funct_case_name 仅填写用例主题，STR 自动以禅道正式需求标题生成最终用例标题。payload 不允许指定分支，STR 固定解析项目已有的 master 后逐条保存定稿并同步禅道。"""
+    return await FunctCaseAgentService.publish_requirement_case_set_by_agent(agent_token, payload)
+
+
+@mcp.tool()
+async def retry_failed_functional_cases(agent_token: str, failed_cases: list[dict]):
+    """仅重试 publish_requirement_case_set 返回的失败项；不会重复发布已经同步成功的用例。"""
+    return await FunctCaseAgentService.retry_failed_functional_cases_by_agent(agent_token, failed_cases)
 
 
 @mcp.tool()

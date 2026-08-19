@@ -165,9 +165,12 @@ class CaseSetItem(BaseModel):
     story_id: Optional[str] = ""
     case_set_title: str
     case_set_status: str
+    created_source: str = "str_manual"
+    agent_provider: Optional[str] = None
     agent_run_id: Optional[str] = ""
     agent_conversation_id: Optional[str] = ""
     generation_mode: Optional[str] = ""
+    test_plan_markdown: Optional[str] = ""
     source_case_set_key: Optional[str] = None
     source_branch_key: Optional[str] = None
     created_at: datetime
@@ -178,6 +181,9 @@ class FunctCaseItem(BaseModel):
     index: Optional[int] = None
     funct_case_key: str
     case_set_key: Optional[str] = None
+    case_set_title: Optional[str] = ""
+    created_source: Optional[str] = "str_manual"
+    agent_provider: Optional[str] = None
     current_version_key: Optional[str] = None
     funct_project_key: str
     funct_branch_key: str

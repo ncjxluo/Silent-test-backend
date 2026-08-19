@@ -53,6 +53,19 @@ class StrFunctCaseSet(SQLModel, table=True):
         description="用例集状态: drafting|reviewing|finalized|archived",
     )
 
+    # case_set_type 表达业务用途；created_source 表达创建来源。
+    created_source: str = Field(
+        max_length=30,
+        default="str_manual",
+        index=True,
+        description="创建来源: str_manual|agent|import|branch_copy",
+    )
+    agent_provider: Optional[str] = Field(
+        max_length=30,
+        default=None,
+        description="Agent提供方: codex|trae，非 Agent 来源为空",
+    )
+
     # Agent 上下文。页面创建的手工用例集可为空。
     agent_run_id: Optional[str] = Field(max_length=100, index=True, default=None, description="Agent一次执行id")
     agent_conversation_id: Optional[str] = Field(max_length=100, default=None, description="Agent会话id")
@@ -62,6 +75,7 @@ class StrFunctCaseSet(SQLModel, table=True):
         description="生成模式: single_requirement|related_requirements|manual",
     )
     relation_context_json: Optional[str] = Field(default=None, sa_type=TEXT, description="多需求关系/推荐模块等上下文JSON")
+    test_plan_markdown: Optional[str] = Field(default=None, sa_type=TEXT, description="确认后的测试方案Markdown")
 
     # 分支复制来源。
     source_case_set_key: Optional[str] = Field(max_length=100, index=True, default=None, description="来源用例集key")

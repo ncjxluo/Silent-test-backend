@@ -91,6 +91,7 @@ class FunctTestCaseDao:
             story_id=story_id,
             case_set_title=case_set_title,
             case_set_status="drafting",
+            created_source="str_manual",
             generation_mode="manual",
             created_by=user_key,
             updated_by=user_key,
@@ -107,7 +108,15 @@ class FunctTestCaseDao:
         return int(max_version or 0) + 1
 
     @staticmethod
-    async def _add_case_version(session, case: StrFunctCase, user_key: str, version_type: str, change_reason: str):
+    async def _add_case_version(
+            session,
+            case: StrFunctCase,
+            user_key: str,
+            version_type: str,
+            change_reason: str,
+            agent_context_json: str = None,
+            source_snapshot_json: str = None,
+    ):
         version = StrFunctCaseVersion(
             funct_case_key=case.funct_case_key,
             case_set_key=case.case_set_key,
@@ -122,6 +131,8 @@ class FunctTestCaseDao:
             zentao_case_id=case.latest_zentao_case_id,
             source_zentao_case_id=case.source_zentao_case_id,
             zentao_sync_status=case.zentao_sync_status,
+            agent_context_json=agent_context_json,
+            source_snapshot_json=source_snapshot_json,
             source_case_version_key=case.source_case_version_key,
             change_reason=change_reason,
             created_by=user_key,
@@ -230,6 +241,22 @@ class FunctTestCaseDao:
         return funct_project
 
     @staticmethod
+    async def get_active_master_branches(funct_project_key: str) -> dict:
+        """仅供 Agent/MCP 定位可写入的 master 分支，不改变页面分支查询行为。"""
+        async with async_session() as session:
+            query = select(
+                StrFunctBranch.funct_branch_key,
+                StrFunctBranch.funct_branch_name,
+                StrFunctBranch.is_default,
+            ).where(and_(
+                StrFunctBranch.funct_project_key == funct_project_key,
+                StrFunctBranch.is_delete == 0,
+                func.lower(func.trim(StrFunctBranch.funct_branch_name)) == "master",
+            )).order_by(StrFunctBranch.id)
+            result = await session.execute(query)
+            return result.mappings().all()
+
+    @staticmethod
     async def get_funct_case_folder(funct_project_key: str, funct_branch_key: str) -> dict:
         async with async_session() as session:
             query = select(StrFunctFolder).where(and_(
@@ -315,13 +342,25 @@ class FunctTestCaseDao:
                         user_key,
                         item.get("version_type") or "manual_create",
                         item.get("change_reason") or "新增用例",
+                        agent_context_json=(
+                            FunctTestCaseDao._json_text(item.get("agent_context_json"))
+                            if item.get("agent_context_json") else None
+                        ),
+                        source_snapshot_json=(
+                            FunctTestCaseDao._json_text(item.get("source_snapshot_json"))
+                            if item.get("source_snapshot_json") else None
+                        ),
                     )
                     case_temp.current_version_key = version_key
                 await session.commit()
             return {"msg": "新增成功"}
         except Exception as e:
             print(e)
-            return {"msg": "新增失败"}
+            return {
+                "msg": "新增失败",
+                "error_code": "DATABASE_ERROR",
+                "error_message": str(e),
+            }
 
     @staticmethod
     async def del_funct_case(funct_project_key: str, funct_branch_key: str, funct_folder_key: str, funct_case_key: str, user_key: str):
@@ -486,6 +525,7 @@ class FunctTestCaseDao:
                            StrFunctCase.funct_case_belong_to_story,StrFunctCase.funct_case_precondition,StrFunctCase.funct_case_step,
                            StrFunctCase.funct_case_status,StrFunctCase.funct_case_belong_to_product,
                            StrFunctCase.case_set_key,StrFunctCase.current_version_key,StrFunctCase.inherit_status,
+                           StrFunctCaseSet.case_set_title, StrFunctCaseSet.created_source, StrFunctCaseSet.agent_provider,
                            StrFunctCase.latest_zentao_case_id,StrFunctCase.zentao_sync_status,
                            StrFunctCase.zentao_execution_status,StrFunctCase.deprecated_reason,StrFunctCase.deprecated_by,
                            StrFunctCase.zentao_execution_synced_at, StrFunctCase.zentao_execution_raw_json,
@@ -497,6 +537,8 @@ class FunctTestCaseDao:
                 creator_user, StrFunctCase.user_key == creator_user.user_key, isouter=True
             ).join(
                 deprecated_user, StrFunctCase.deprecated_by == deprecated_user.user_key, isouter=True
+            ).join(
+                StrFunctCaseSet, StrFunctCase.case_set_key == StrFunctCaseSet.case_set_key, isouter=True
             ).where(and_(
                 StrFunctCase.funct_project_key == funct_project_key,
                 StrFunctCase.funct_branch_key == funct_branch_key,

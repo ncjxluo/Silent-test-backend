@@ -15,6 +15,7 @@ from app.schemas.test_resource.funct_testcase_schema import (AddFunctCaseProject
                                                              EditFunctCaseRequest, SyncExecutionStatusRequest, FunctCaseSyncLogResponse)
 from typing import List
 from app.services.test_resource.funct_testcase_services import FunctCaseService
+from app.services.test_resource.funct_case_set_services import FunctCaseSetService
 
 router = APIRouter()
 
@@ -114,6 +115,16 @@ async def edit_funct_case(obj:EditFunctCaseRequest, current_user_key: str = Depe
     else:
         funct_case = obj.dict(exclude_none=True)
     res = await FunctCaseService.edit_funct_case(funct_case, current_user_key)
+    return ApiResponse(data=res) # type: ignore
+
+@router.get("/get_case_set_detail", response_model=ApiResponse)
+async def get_case_set_detail(case_set_key: str, current_user_key: str = Depends(get_current_user)):
+    res = await FunctCaseSetService.get_case_set_detail(case_set_key)
+    return ApiResponse(data=res) # type: ignore
+
+@router.get("/get_requirement_case_history", response_model=ApiResponse)
+async def get_requirement_case_history(story_id: str, current_user_key: str = Depends(get_current_user)):
+    res = await FunctCaseSetService.get_requirement_history(story_id)
     return ApiResponse(data=res) # type: ignore
 
 @router.get("/get_zentao_products",response_model=ApiResponse[ZentaoProductsResponse])
