@@ -19,13 +19,16 @@ from app.models.str_funct_case import StrFunctCase
 from app.models.str_funct_case_set import StrFunctCaseSet
 from app.models.str_funct_case_version import StrFunctCaseVersion
 from app.models.str_sys_user import StrSysUser
+from app.models.str_funct_case_cleanup_batch import StrFunctCaseCleanupBatch
+from app.models.str_funct_case_cleanup_item import StrFunctCaseCleanupItem
 
 
 class FunctTestCaseDao:
     @staticmethod
     def _apply_case_filters(query, creator_nickname_col, creator_username_col, creator_user_key_col,
                             funct_case_name=None, quick_keyword=None, funct_case_status=None, funct_case_priority=None,
-                            creator=None, created_at_start=None, created_at_end=None):
+                            creator=None, created_at_start=None, created_at_end=None,
+                            zentao_sync_status=None, zentao_execution_status=None):
         conditions = []
         if funct_case_name:
             conditions.append(StrFunctCase.funct_case_name.like(f"%{funct_case_name}%"))
@@ -38,6 +41,24 @@ class FunctTestCaseDao:
             conditions.append(StrFunctCase.funct_case_status == funct_case_status)
         if funct_case_priority not in (None, ""):
             conditions.append(StrFunctCase.funct_case_priority == funct_case_priority)
+        if zentao_sync_status:
+            if zentao_sync_status == "未同步":
+                conditions.append(or_(
+                    StrFunctCase.zentao_sync_status == zentao_sync_status,
+                    StrFunctCase.zentao_sync_status.is_(None),
+                    StrFunctCase.zentao_sync_status == "",
+                ))
+            else:
+                conditions.append(StrFunctCase.zentao_sync_status == zentao_sync_status)
+        if zentao_execution_status:
+            if zentao_execution_status == "未同步":
+                conditions.append(or_(
+                    StrFunctCase.zentao_execution_status == zentao_execution_status,
+                    StrFunctCase.zentao_execution_status.is_(None),
+                    StrFunctCase.zentao_execution_status == "",
+                ))
+            else:
+                conditions.append(StrFunctCase.zentao_execution_status == zentao_execution_status)
         if creator:
             conditions.append(or_(
                 creator_nickname_col.like(f"%{creator}%"),
@@ -514,9 +535,10 @@ class FunctTestCaseDao:
             await session.commit()
 
     @staticmethod
-    async def get_funct_cases(funct_project_key:str,funct_branch_key:str, funct_folder_key:str, current_page: int, current_count: int,
+    async def get_funct_cases(funct_project_key:str,funct_branch_key:str, funct_folder_keys: List[str], current_page: int, current_count: int,
                               funct_case_name: str = None, quick_keyword: str = None, funct_case_status: str = None, funct_case_priority: int = None,
-                              creator: str = None, created_at_start: datetime = None, created_at_end: datetime = None) -> dict:
+                              creator: str = None, created_at_start: datetime = None, created_at_end: datetime = None,
+                              zentao_sync_status: str = None, zentao_execution_status: str = None) -> dict:
         async with async_session() as session:
             creator_user = aliased(StrSysUser)
             deprecated_user = aliased(StrSysUser)
@@ -542,7 +564,7 @@ class FunctTestCaseDao:
             ).where(and_(
                 StrFunctCase.funct_project_key == funct_project_key,
                 StrFunctCase.funct_branch_key == funct_branch_key,
-                StrFunctCase.funct_folder_key == funct_folder_key,
+                StrFunctCase.funct_folder_key.in_(funct_folder_keys),
                 StrFunctCase.is_delete == 0
             )).order_by(
                 desc(StrFunctCase.created_at))
@@ -558,6 +580,8 @@ class FunctTestCaseDao:
                 creator=creator,
                 created_at_start=created_at_start,
                 created_at_end=created_at_end,
+                zentao_sync_status=zentao_sync_status,
+                zentao_execution_status=zentao_execution_status,
             )
             if current_page > 0 and current_count > 0:
                 query = query.offset(
@@ -578,9 +602,10 @@ class FunctTestCaseDao:
         ]
 
     @staticmethod
-    async def get_funct_cases_count(funct_project_key:str,funct_branch_key:str, funct_folder_key:str,
+    async def get_funct_cases_count(funct_project_key:str,funct_branch_key:str, funct_folder_keys: List[str],
                                     funct_case_name: str = None, quick_keyword: str = None, funct_case_status: str = None, funct_case_priority: int = None,
-                                    creator: str = None, created_at_start: datetime = None, created_at_end: datetime = None):
+                                    creator: str = None, created_at_start: datetime = None, created_at_end: datetime = None,
+                                    zentao_sync_status: str = None, zentao_execution_status: str = None):
         async with async_session() as session:
             creator_user = aliased(StrSysUser)
             query = select(func.count(StrFunctCase.funct_case_key)).select_from(StrFunctCase).join(
@@ -588,7 +613,7 @@ class FunctTestCaseDao:
             ).where(and_(
                 StrFunctCase.funct_project_key == funct_project_key,
                 StrFunctCase.funct_branch_key == funct_branch_key,
-                StrFunctCase.funct_folder_key == funct_folder_key,
+                StrFunctCase.funct_folder_key.in_(funct_folder_keys),
                 StrFunctCase.is_delete == 0
             ))
             query = FunctTestCaseDao._apply_case_filters(
@@ -603,7 +628,149 @@ class FunctTestCaseDao:
                 creator=creator,
                 created_at_start=created_at_start,
                 created_at_end=created_at_end,
+                zentao_sync_status=zentao_sync_status,
+                zentao_execution_status=zentao_execution_status,
             )
             result = await session.execute(query)
             cases_count = result.one()
         return cases_count
+
+    @staticmethod
+    async def get_user_preference(user_key: str) -> dict:
+        async with async_session() as session:
+            result = await session.execute(select(StrSysUser.user_preference).where(StrSysUser.user_key == user_key))
+            preference = result.scalar_one_or_none()
+        return preference or {}
+
+    @staticmethod
+    async def get_deprecated_zentao_cleanup_candidates(funct_project_key: str, funct_branch_key: str):
+        async with async_session() as session:
+            creator_user = aliased(StrSysUser)
+            query = select(
+                StrFunctCase,
+                StrFunctFolder.funct_folder_name,
+                creator_user.nickname,
+                creator_user.username,
+            ).join(
+                StrFunctFolder,
+                StrFunctCase.funct_folder_key == StrFunctFolder.funct_folder_key,
+                isouter=True,
+            ).join(
+                creator_user,
+                StrFunctCase.user_key == creator_user.user_key,
+                isouter=True,
+            ).where(and_(
+                StrFunctCase.funct_project_key == funct_project_key,
+                StrFunctCase.funct_branch_key == funct_branch_key,
+                StrFunctCase.is_delete == 0,
+                StrFunctCase.funct_case_status == "废弃",
+                StrFunctCase.latest_zentao_case_id.isnot(None),
+                StrFunctCase.latest_zentao_case_id != "",
+            )).order_by(StrFunctCase.created_at)
+            result = await session.execute(query)
+            return result.all()
+
+    @staticmethod
+    async def create_cleanup_batch(batch: StrFunctCaseCleanupBatch, items: List[StrFunctCaseCleanupItem]):
+        async with async_session() as session:
+            session.add(batch)
+            session.add_all(items)
+            await session.commit()
+
+    @staticmethod
+    async def get_cleanup_batch(cleanup_batch_key: str, user_key: str):
+        async with async_session() as session:
+            result = await session.execute(select(StrFunctCaseCleanupBatch).where(and_(
+                StrFunctCaseCleanupBatch.cleanup_batch_key == cleanup_batch_key,
+                StrFunctCaseCleanupBatch.created_by == user_key,
+                StrFunctCaseCleanupBatch.is_delete == 0,
+            )))
+            return result.scalars().first()
+
+    @staticmethod
+    async def get_cleanup_batch_items(cleanup_batch_key: str, current_page: int = 1, current_count: int = 100):
+        async with async_session() as session:
+            count_result = await session.execute(select(func.count(StrFunctCaseCleanupItem.cleanup_item_key)).where(
+                StrFunctCaseCleanupItem.cleanup_batch_key == cleanup_batch_key
+            ))
+            total_count = count_result.scalar_one()
+            query = select(StrFunctCaseCleanupItem).where(
+                StrFunctCaseCleanupItem.cleanup_batch_key == cleanup_batch_key
+            ).order_by(StrFunctCaseCleanupItem.created_at)
+            if current_page > 0 and current_count > 0:
+                query = query.offset((current_page - 1) * current_count).limit(current_count)
+            result = await session.execute(query)
+            return total_count, result.scalars().all()
+
+    @staticmethod
+    async def claim_cleanup_batch(cleanup_batch_key: str, user_key: str):
+        async with async_session() as session:
+            result = await session.execute(select(StrFunctCaseCleanupBatch).where(and_(
+                StrFunctCaseCleanupBatch.cleanup_batch_key == cleanup_batch_key,
+                StrFunctCaseCleanupBatch.created_by == user_key,
+                StrFunctCaseCleanupBatch.is_delete == 0,
+            )).with_for_update())
+            batch = result.scalars().first()
+            if not batch:
+                return None, "清理批次不存在或无权操作"
+            if batch.status != "previewed":
+                return None, f"当前批次状态为 {batch.status}，不能重复执行"
+            now = datetime.now()
+            batch.status = "running"
+            batch.confirmed_by = user_key
+            batch.confirmed_at = now
+            batch.started_at = now
+            batch.updated_at = now
+            await session.commit()
+            return batch, None
+
+    @staticmethod
+    async def update_cleanup_item(cleanup_item_key: str, status: str, message: str = ""):
+        async with async_session() as session:
+            result = await session.execute(select(StrFunctCaseCleanupItem).where(
+                StrFunctCaseCleanupItem.cleanup_item_key == cleanup_item_key
+            ))
+            item = result.scalars().first()
+            if not item:
+                return
+            item.status = status
+            item.message = message or ""
+            item.executed_at = datetime.now()
+            item.updated_at = datetime.now()
+            await session.commit()
+
+    @staticmethod
+    async def mark_case_zentao_cleaned(funct_case_key: str):
+        async with async_session() as session:
+            result = await session.execute(select(StrFunctCase).where(and_(
+                StrFunctCase.funct_case_key == funct_case_key,
+                StrFunctCase.is_delete == 0,
+            )))
+            case = result.scalars().first()
+            if not case:
+                return
+            case.latest_zentao_case_id = None
+            case.zentao_sync_status = "已清理"
+            case.zentao_sync_error = ""
+            case.updated_at = datetime.now()
+            await session.commit()
+
+    @staticmethod
+    async def finish_cleanup_batch(cleanup_batch_key: str, success_count: int, already_absent_count: int,
+                                   skipped_count: int, fail_count: int, message: str = ""):
+        async with async_session() as session:
+            result = await session.execute(select(StrFunctCaseCleanupBatch).where(
+                StrFunctCaseCleanupBatch.cleanup_batch_key == cleanup_batch_key
+            ))
+            batch = result.scalars().first()
+            if not batch:
+                return
+            batch.success_count = success_count
+            batch.already_absent_count = already_absent_count
+            batch.skipped_count = skipped_count
+            batch.fail_count = fail_count
+            batch.status = "completed" if fail_count == 0 else "partial_failed"
+            batch.message = message or ""
+            batch.finished_at = datetime.now()
+            batch.updated_at = datetime.now()
+            await session.commit()

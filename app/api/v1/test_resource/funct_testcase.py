@@ -12,7 +12,8 @@ from app.schemas.base import ApiResponse
 from app.schemas.test_resource.funct_testcase_schema import (AddFunctCaseProjectRequest, FunctCaseProjectResponse, EditFunctCaseProjectRequest,
                                                              DelFunctCaseProjectRequest, FunctCaseBranchResponse, AddFunctCaseFolderRequest, FunctCaseFoldersResponse,
                                                              FunctCaseResponse, ZentaoProductsResponse,ZentaoStoriesResponse,AddFunctCaseRequest,DelFunctCaseRequest,
-                                                             EditFunctCaseRequest, SyncExecutionStatusRequest, FunctCaseSyncLogResponse)
+                                                             EditFunctCaseRequest, SyncExecutionStatusRequest, FunctCaseSyncLogResponse,
+                                                             PreviewCleanupDeprecatedZentaoCasesRequest, ExecuteCleanupDeprecatedZentaoCasesRequest)
 from typing import List
 from app.services.test_resource.funct_testcase_services import FunctCaseService
 from app.services.test_resource.funct_case_set_services import FunctCaseSetService
@@ -80,13 +81,18 @@ async def get_funct_cases(
     creator: str = None,
     created_at_start: datetime = None,
     created_at_end: datetime = None,
+    include_descendants: bool = False,
+    zentao_sync_status: str = None,
+    zentao_execution_status: str = None,
     current_user_key: str = Depends(get_current_user)
 ):
     res = await FunctCaseService.get_funct_cases(
         funct_project_key, funct_branch_key, funct_folder_key, current_page, current_count,
         funct_case_name=funct_case_name, quick_keyword=quick_keyword, funct_case_status=funct_case_status,
         funct_case_priority=funct_case_priority, creator=creator,
-        created_at_start=created_at_start, created_at_end=created_at_end
+        created_at_start=created_at_start, created_at_end=created_at_end,
+        include_descendants=include_descendants, zentao_sync_status=zentao_sync_status,
+        zentao_execution_status=zentao_execution_status,
     )
     return ApiResponse(data=res) # type: ignore
 
@@ -143,6 +149,38 @@ async def sync_zentao_execution_status(obj: SyncExecutionStatusRequest, current_
         obj.funct_project_key,
         obj.funct_branch_key,
         current_user_key,
+    )
+    return ApiResponse(data=res) # type: ignore
+
+@router.post("/preview_cleanup_deprecated_zentao_cases", response_model=ApiResponse)
+async def preview_cleanup_deprecated_zentao_cases(
+    obj: PreviewCleanupDeprecatedZentaoCasesRequest,
+    current_user_key: str = Depends(get_current_user),
+):
+    res = await FunctCaseService.preview_cleanup_deprecated_zentao_cases(
+        obj.funct_project_key, obj.funct_branch_key, current_user_key
+    )
+    return ApiResponse(data=res) # type: ignore
+
+@router.get("/get_cleanup_batch_items", response_model=ApiResponse)
+async def get_cleanup_batch_items(
+    cleanup_batch_key: str,
+    current_page: int = 1,
+    current_count: int = 100,
+    current_user_key: str = Depends(get_current_user),
+):
+    res = await FunctCaseService.get_cleanup_batch_items(
+        cleanup_batch_key, current_user_key, current_page, current_count
+    )
+    return ApiResponse(data=res) # type: ignore
+
+@router.post("/execute_cleanup_deprecated_zentao_cases", response_model=ApiResponse)
+async def execute_cleanup_deprecated_zentao_cases(
+    obj: ExecuteCleanupDeprecatedZentaoCasesRequest,
+    current_user_key: str = Depends(get_current_user),
+):
+    res = await FunctCaseService.execute_cleanup_deprecated_zentao_cases(
+        obj.cleanup_batch_key, current_user_key
     )
     return ApiResponse(data=res) # type: ignore
 

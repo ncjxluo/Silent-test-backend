@@ -12,6 +12,8 @@ from app.dao.test_resource.funct_testcase_dao import FunctTestCaseDao
 import uuid
 from app.models.str_funct_case_sync_log import StrFunctCaseSyncLog
 from app.models.str_funct_case_sync_log_detail import StrFunctCaseSyncLogDetail
+from app.models.str_funct_case_cleanup_batch import StrFunctCaseCleanupBatch
+from app.models.str_funct_case_cleanup_item import StrFunctCaseCleanupItem
 from app.dao.systems.zentaousers_dao import ZentaoUserDao
 from app.utils.zentao_client import ZentaoClient
 from typing import List
@@ -26,6 +28,7 @@ class FunctCaseService:
     SYNC_STATUS_SYNCED = "已同步"
     SYNC_STATUS_PENDING_UPDATE = "待更新"
     SYNC_STATUS_FAILED = "同步失败"
+    SYNC_STATUS_CLEANED = "已清理"
 
     EXECUTION_STATUS_UNKNOWN = "未同步"
     EXECUTION_STATUS_NOT_RUN = "未执行"
@@ -98,6 +101,30 @@ class FunctCaseService:
         return sorted(tree, key=lambda x: x["id"])
 
     @staticmethod
+    def collect_folder_scope(folder_list, root_folder_key: str, include_descendants: bool) -> List[str]:
+        """返回当前模块；需要汇总时再追加所有后代模块。"""
+        if not root_folder_key:
+            return []
+        if not include_descendants:
+            return [root_folder_key]
+
+        children_by_parent = {}
+        for folder in folder_list:
+            children_by_parent.setdefault(folder.funct_folder_parent_key, []).append(folder.funct_folder_key)
+
+        folder_keys = []
+        visited = set()
+        pending = [root_folder_key]
+        while pending:
+            folder_key = pending.pop()
+            if not folder_key or folder_key in visited:
+                continue
+            visited.add(folder_key)
+            folder_keys.append(folder_key)
+            pending.extend(children_by_parent.get(folder_key, []))
+        return folder_keys
+
+    @staticmethod
     async def add_funct_case_folder(funct_project_key: str, funct_branch_key: str, funct_folder_key: str, funct_folder_parent_key: str, funct_folder_name: str) -> dict:
         data = await FunctTestCaseDao.add_funct_case_folder(funct_project_key, funct_branch_key, funct_folder_key, funct_folder_parent_key, funct_folder_name)
         return data
@@ -112,18 +139,28 @@ class FunctCaseService:
     @staticmethod
     async def get_funct_cases(funct_project_key:str,funct_branch_key:str, funct_folder_key:str, current_page: int, current_count: int,
                               funct_case_name: str = None, quick_keyword: str = None, funct_case_status: str = None, funct_case_priority: int = None,
-                              creator: str = None, created_at_start: datetime = None, created_at_end: datetime = None) -> dict:
+                              creator: str = None, created_at_start: datetime = None, created_at_end: datetime = None,
+                              include_descendants: bool = False, zentao_sync_status: str = None,
+                              zentao_execution_status: str = None) -> dict:
+        folder_keys = [funct_folder_key] if funct_folder_key else []
+        if include_descendants:
+            folders = await FunctTestCaseDao.get_funct_case_folder(funct_project_key, funct_branch_key)
+            folder_keys = FunctCaseService.collect_folder_scope(folders, funct_folder_key, True)
+        if not folder_keys:
+            return {"total_count": 0, "funct_cases": []}
         data = await FunctTestCaseDao.get_funct_cases(
-            funct_project_key,funct_branch_key, funct_folder_key, current_page, current_count,
+            funct_project_key,funct_branch_key, folder_keys, current_page, current_count,
             funct_case_name=funct_case_name, quick_keyword=quick_keyword, funct_case_status=funct_case_status,
             funct_case_priority=funct_case_priority, creator=creator,
-            created_at_start=created_at_start, created_at_end=created_at_end
+            created_at_start=created_at_start, created_at_end=created_at_end,
+            zentao_sync_status=zentao_sync_status, zentao_execution_status=zentao_execution_status,
         )
         count = await FunctTestCaseDao.get_funct_cases_count(
-            funct_project_key,funct_branch_key, funct_folder_key,
+            funct_project_key,funct_branch_key, folder_keys,
             funct_case_name=funct_case_name, quick_keyword=quick_keyword, funct_case_status=funct_case_status,
             funct_case_priority=funct_case_priority, creator=creator,
-            created_at_start=created_at_start, created_at_end=created_at_end
+            created_at_start=created_at_start, created_at_end=created_at_end,
+            zentao_sync_status=zentao_sync_status, zentao_execution_status=zentao_execution_status,
         )
         return {"total_count": count[0], "funct_cases": data}
 
@@ -165,6 +202,156 @@ class FunctCaseService:
         # 禅道中的废弃/删除由有权限的管理者根据 STR 废弃状态处理。
         res = await FunctTestCaseDao.del_funct_case(funct_project_key, funct_branch_key, funct_folder_key, funct_case_key, user_key)
         return res
+
+    @staticmethod
+    async def _can_cleanup_deprecated_zentao_cases(user_key: str) -> bool:
+        preference = await FunctTestCaseDao.get_user_preference(user_key)
+        return str(preference.get("funct_case_cleanup_deprecated") or "") == "1"
+
+    @staticmethod
+    def _cleanup_item_payload(item: StrFunctCaseCleanupItem) -> dict:
+        return {
+            "cleanup_item_key": item.cleanup_item_key,
+            "funct_case_key": item.funct_case_key,
+            "funct_folder_key": item.funct_folder_key,
+            "funct_folder_name": item.funct_folder_name_snapshot or "-",
+            "funct_case_name": item.funct_case_name_snapshot,
+            "case_creator_name": item.case_creator_name_snapshot or item.case_creator_key or "-",
+            "zentao_case_id": item.zentao_case_id,
+            "source_sync_status": item.source_sync_status or "未同步",
+            "status": item.status,
+            "message": item.message or "",
+            "executed_at": item.executed_at,
+        }
+
+    @staticmethod
+    async def preview_cleanup_deprecated_zentao_cases(funct_project_key: str, funct_branch_key: str, user_key: str) -> dict:
+        if not await FunctCaseService._can_cleanup_deprecated_zentao_cases(user_key):
+            return {"msg": "当前用户未开通清理禅道废弃用例权限"}
+
+        candidates = await FunctTestCaseDao.get_deprecated_zentao_cleanup_candidates(
+            funct_project_key, funct_branch_key
+        )
+        batch = StrFunctCaseCleanupBatch(
+            funct_project_key=funct_project_key,
+            funct_branch_key=funct_branch_key,
+            candidate_count=len(candidates),
+            created_by=user_key,
+        )
+        items = [
+            StrFunctCaseCleanupItem(
+                cleanup_batch_key=batch.cleanup_batch_key,
+                funct_case_key=case.funct_case_key,
+                funct_folder_key=case.funct_folder_key,
+                funct_folder_name_snapshot=folder_name,
+                funct_case_name_snapshot=case.funct_case_name,
+                case_creator_key=case.user_key,
+                case_creator_name_snapshot=creator_nickname or creator_username or case.user_key,
+                zentao_case_id=str(case.latest_zentao_case_id),
+                source_sync_status=case.zentao_sync_status,
+            )
+            for case, folder_name, creator_nickname, creator_username in candidates
+        ]
+        await FunctTestCaseDao.create_cleanup_batch(batch, items)
+        return {
+            "cleanup_batch_key": batch.cleanup_batch_key,
+            "candidate_count": batch.candidate_count,
+            "status": batch.status,
+            "items": [FunctCaseService._cleanup_item_payload(item) for item in items],
+        }
+
+    @staticmethod
+    async def get_cleanup_batch_items(cleanup_batch_key: str, user_key: str, current_page: int, current_count: int) -> dict:
+        if not await FunctCaseService._can_cleanup_deprecated_zentao_cases(user_key):
+            return {"msg": "当前用户未开通清理禅道废弃用例权限"}
+        batch = await FunctTestCaseDao.get_cleanup_batch(cleanup_batch_key, user_key)
+        if not batch:
+            return {"msg": "清理批次不存在或无权查看"}
+        total_count, items = await FunctTestCaseDao.get_cleanup_batch_items(
+            cleanup_batch_key, current_page, current_count
+        )
+        return {
+            "cleanup_batch_key": batch.cleanup_batch_key,
+            "status": batch.status,
+            "candidate_count": batch.candidate_count,
+            "total_count": total_count,
+            "items": [FunctCaseService._cleanup_item_payload(item) for item in items],
+        }
+
+    @staticmethod
+    async def execute_cleanup_deprecated_zentao_cases(cleanup_batch_key: str, user_key: str) -> dict:
+        if not await FunctCaseService._can_cleanup_deprecated_zentao_cases(user_key):
+            return {"msg": "当前用户未开通清理禅道废弃用例权限"}
+        batch, claim_error = await FunctTestCaseDao.claim_cleanup_batch(cleanup_batch_key, user_key)
+        if claim_error:
+            return {"msg": claim_error}
+
+        _, items = await FunctTestCaseDao.get_cleanup_batch_items(cleanup_batch_key, 0, 0)
+        zentao_users = await ZentaoUserDao.get_zentao_one_user(user_key)
+        if not zentao_users:
+            for item in items:
+                await FunctTestCaseDao.update_cleanup_item(item.cleanup_item_key, "failed", "当前用户未绑定禅道账号")
+            await FunctTestCaseDao.finish_cleanup_batch(
+                cleanup_batch_key, 0, 0, 0, len(items), "当前用户未绑定禅道账号"
+            )
+            return {"msg": "当前用户未绑定禅道账号", "cleanup_batch_key": cleanup_batch_key}
+
+        client = ZentaoClient(zentao_users[0].get("zentao_username"), zentao_users[0].get("zentao_password"))
+        token = await client.get_token()
+        if not token:
+            for item in items:
+                await FunctTestCaseDao.update_cleanup_item(item.cleanup_item_key, "failed", "获取禅道 token 失败")
+            await FunctTestCaseDao.finish_cleanup_batch(
+                cleanup_batch_key, 0, 0, 0, len(items), "获取禅道 token 失败"
+            )
+            return {"msg": "获取禅道 token 失败", "cleanup_batch_key": cleanup_batch_key}
+
+        success_count = already_absent_count = skipped_count = fail_count = 0
+        for item in items:
+            case = await FunctTestCaseDao.get_funct_case_by_key(item.funct_case_key)
+            if (
+                not case
+                or case.funct_case_status != "废弃"
+                or str(case.latest_zentao_case_id or "") != str(item.zentao_case_id)
+            ):
+                skipped_count += 1
+                await FunctTestCaseDao.update_cleanup_item(
+                    item.cleanup_item_key, "skipped_changed", "STR 用例状态或禅道 Case ID 已变化，未删除"
+                )
+                continue
+
+            response = await client.del_test_case(token, item.zentao_case_id)
+            if response.get("success") or response.get("status_code") == 404:
+                if response.get("status_code") == 404:
+                    already_absent_count += 1
+                    item_status = "already_absent"
+                    item_message = "禅道用例已不存在，已完成 STR 关联清理"
+                else:
+                    success_count += 1
+                    item_status = "deleted"
+                    item_message = response.get("message") or "删除成功"
+                await FunctTestCaseDao.mark_case_zentao_cleaned(item.funct_case_key)
+                await FunctTestCaseDao.update_cleanup_item(item.cleanup_item_key, item_status, item_message)
+                continue
+
+            fail_count += 1
+            await FunctTestCaseDao.update_cleanup_item(
+                item.cleanup_item_key, "failed", response.get("message") or "禅道删除失败"
+            )
+
+        message = f"禅道废弃用例清理完成：成功 {success_count} 条，已不存在 {already_absent_count} 条，跳过 {skipped_count} 条，失败 {fail_count} 条"
+        await FunctTestCaseDao.finish_cleanup_batch(
+            cleanup_batch_key, success_count, already_absent_count, skipped_count, fail_count, message
+        )
+        return {
+            "cleanup_batch_key": cleanup_batch_key,
+            "candidate_count": len(items),
+            "success_count": success_count,
+            "already_absent_count": already_absent_count,
+            "skipped_count": skipped_count,
+            "fail_count": fail_count,
+            "msg": message,
+        }
 
     @staticmethod
     async def edit_funct_case(funct_case: dict, user_key: str) -> dict:

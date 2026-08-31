@@ -278,6 +278,15 @@ class SyncExecutionStatusRequest(BaseModel):
     funct_branch_key: str
 
 
+class PreviewCleanupDeprecatedZentaoCasesRequest(BaseModel):
+    funct_project_key: str
+    funct_branch_key: str
+
+
+class ExecuteCleanupDeprecatedZentaoCasesRequest(BaseModel):
+    cleanup_batch_key: str
+
+
 class FunctCaseSyncLogItem(BaseModel):
     sync_log_key: str
     funct_project_key: str

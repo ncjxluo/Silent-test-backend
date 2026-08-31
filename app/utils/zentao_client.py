@@ -100,10 +100,28 @@ class ZentaoClient:
                     url=url,
                     headers=headers
                 )
-            return {"status": "success", "message": "删除用例成功"}
+            try:
+                body = del_case_response.json()
+            except ValueError:
+                body = None
+            if 200 <= del_case_response.status_code < 300:
+                return {
+                    "success": True,
+                    "status_code": del_case_response.status_code,
+                    "message": "删除用例成功",
+                    "body": body,
+                }
+            message = ""
+            if isinstance(body, dict):
+                message = str(body.get("message") or body.get("error") or "")
+            return {
+                "success": False,
+                "status_code": del_case_response.status_code,
+                "message": message or del_case_response.text or "删除用例失败",
+                "body": body,
+            }
         except Exception as e:
-            print(e)
-            return {"status": "error", "message": "删除用例失败"}
+            return {"success": False, "status_code": None, "message": f"删除用例失败: {e}"}
 
 
     async def edit_test_case(self, token, case_id, json_data):
