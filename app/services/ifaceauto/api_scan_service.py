@@ -617,32 +617,69 @@ class ApiScanService:
     @staticmethod
     def _schema_to_param_tree(schema: dict, components: dict) -> List[dict]:
         resolved_schema = ApiScanService._resolve_schema(schema, components)
-        schema_type = ApiScanService._get_schema_type(resolved_schema)
-        if schema_type == "object":
-            return ApiScanService._build_object_children(resolved_schema, components)
-        if schema_type == "array":
-            item_schema = resolved_schema.get("items", {})
-            item_type = ApiScanService._get_schema_type(item_schema)
-            if item_type == "object":
-                return ApiScanService._build_object_children(item_schema, components)
-            return []
-        return []
+        # ref_stack 只记录当前展开分支，不能做成全局去重；同一 DTO 出现在兄弟字段中时仍应完整展示。
+        ref_stack = ApiScanService._get_outer_schema_ref_names(schema)
+        return ApiScanService._build_schema_children(
+            resolved_schema, schema, components, ref_stack
+        )
 
     @staticmethod
-    def _build_object_children(schema: dict, components: dict) -> List[dict]:
+    def _get_outer_schema_ref_names(schema: Optional[dict]) -> Set[str]:
+        """提取当前 schema 声明层的引用，不深入 properties/items，避免误判普通子字段。"""
+        if not isinstance(schema, dict):
+            return set()
+
+        ref_names = set()
+        ref = schema.get("$ref")
+        if isinstance(ref, str) and ref.startswith("#/components/schemas/"):
+            ref_names.add(ref.rsplit("/", 1)[-1])
+
+        # 现有解析器支持 allOf；这里同步识别组合声明中的引用链。
+        for sub_schema in schema.get("allOf", []) or []:
+            ref_names.update(ApiScanService._get_outer_schema_ref_names(sub_schema))
+        return ref_names
+
+    @staticmethod
+    def _build_schema_children(resolved_schema: dict, raw_schema: Optional[dict], components: dict,
+                               ref_stack: Set[str]) -> List[dict]:
+        """根据已解析 schema 展开字段，同时保留原始 schema 中的 $ref 路径信息。"""
+        schema_type = ApiScanService._get_schema_type(resolved_schema)
+        if schema_type == "object":
+            return ApiScanService._build_object_children(resolved_schema, components, ref_stack)
+        if schema_type != "array":
+            return []
+
+        raw_items_schema = (raw_schema or {}).get("items", {})
+        item_ref_names = ApiScanService._get_outer_schema_ref_names(raw_items_schema)
+        # 例如 Node.children.items 再次引用 Node：字段本身保留，但不再无限展开下一层。
+        if ref_stack.intersection(item_ref_names):
+            return []
+
+        resolved_items_schema = resolved_schema.get("items", {})
+        item_ref_stack = ref_stack | item_ref_names
+        return ApiScanService._build_schema_children(
+            resolved_items_schema, raw_items_schema, components, item_ref_stack
+        )
+
+    @staticmethod
+    def _build_object_children(schema: dict, components: dict, ref_stack: Optional[Set[str]] = None) -> List[dict]:
+        ref_stack = ref_stack or set()
         properties = schema.get("properties", {}) or {}
         required_set = set(schema.get("required", []) or [])
         children = []
         for name, prop_schema in properties.items():
             children.append(
                 ApiScanService._build_param_node(
-                    name, prop_schema, components, name in required_set
+                    name, prop_schema, components, name in required_set, ref_stack
                 )
             )
         return children
 
     @staticmethod
-    def _build_param_node(name: str, schema: dict, components: dict, required: bool) -> dict:
+    def _build_param_node(name: str, schema: dict, components: dict, required: bool,
+                          ref_stack: Optional[Set[str]] = None) -> dict:
+        ref_stack = ref_stack or set()
+        schema_ref_names = ApiScanService._get_outer_schema_ref_names(schema)
         resolved_schema = ApiScanService._resolve_schema(schema, components)
         schema_type = ApiScanService._get_schema_type(resolved_schema)
         node = {
@@ -651,15 +688,22 @@ class ApiScanService:
             "desc": resolved_schema.get("description", ""),
             "required": required
         }
-        if schema_type == "object":
-            node["children"] = ApiScanService._build_object_children(resolved_schema, components)
-        elif schema_type == "array":
-            items_schema = resolved_schema.get("items", {})
-            item_type = ApiScanService._get_schema_type(items_schema)
-            if item_type == "object":
-                node["children"] = ApiScanService._build_object_children(items_schema, components)
-            else:
+
+        # 已在当前分支出现的引用说明形成了直接或间接循环；保留当前字段，终止其子树。
+        if ref_stack.intersection(schema_ref_names):
+            if schema_type == "array":
                 node["children"] = []
+            return node
+
+        next_ref_stack = ref_stack | schema_ref_names
+        if schema_type == "object":
+            node["children"] = ApiScanService._build_schema_children(
+                resolved_schema, schema, components, next_ref_stack
+            )
+        elif schema_type == "array":
+            node["children"] = ApiScanService._build_schema_children(
+                resolved_schema, schema, components, next_ref_stack
+            )
         return node
 
     @staticmethod

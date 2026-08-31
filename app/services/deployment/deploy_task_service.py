@@ -296,7 +296,7 @@ EOF"""
                 await send_mes(message_config.get("mes_url"), send_content)
             await StrLogDao.append_deploy_task_log(task_id, "100", "", "complete")
         except Exception as e:
-            print(e)
+            print(f"报错了:{e}")
             await StrLogDao.append_deploy_task_log(task_id, "100", f"部署任务异常: {e}\nsilent test run deploy task fail", "complete")
         finally:
             if ssh_client is not None:
@@ -378,8 +378,8 @@ EOF"""
                     elif last_progress < 0:
                         await StrLogDao.append_deploy_log(task_id, app.get('app_nickname'), '30', '', "0")
                         last_progress = 30
-                except Exception:
-                    pass
+                except Exception as e:
+                    print(f"报错了 {e}")
                 await asyncio.sleep(0.5)
             await download_wait_task
             if process.exit_status != 0:
