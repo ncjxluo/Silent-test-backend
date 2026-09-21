@@ -65,6 +65,8 @@ class ApiAnalysisRuleEngine:
     def analyze(payload: Dict[str, Any]) -> RuleAnalysisResult:
         ctx = ApiAnalysisRuleEngine._build_context(payload)
         rules = [
+            ApiAnalysisRuleEngine._match_target_system_issue,
+
             ApiAnalysisRuleEngine._match_extract_issue,
             ApiAnalysisRuleEngine._match_parser_error,
             ApiAnalysisRuleEngine._match_permission_issue,
@@ -243,6 +245,103 @@ class ApiAnalysisRuleEngine:
             seen.add(key)
             result.append(item)
         return result
+
+    @staticmethod
+    def _match_target_system_issue(ctx: AnalysisContext) -> RuleAnalysisResult:
+        """
+        目的：
+        - 将明确的磁盘、内存、文件系统、网关或服务不可用问题直接归类；
+        - 避免这些低歧义系统异常进入 LLM；
+        """
+        target_system_rules = [
+            (
+                "磁盘空间不足",
+                [
+                    r"\bno space left on device\b",
+                    r"\benospc\b",
+                    r"\bdisk(?:\s+is|\s+)?full\b",
+                    r"\bdisk space (?:is )?(?:full|exhausted)\b",
+                    r"\bnot enough disk space\b",
+                    r"磁盘(?:空间)?(?:已满|不足|耗尽)",
+                    r"磁盘满",
+                    r"文件系统空间不足",
+                ],
+                "检测到磁盘空间耗尽相关错误，粗略归类为被测系统异常。",
+                0.95,
+            ),
+            (
+                "内存资源不足",
+                [
+                    r"\boutofmemoryerror\b",
+                    r"\bout of memory\b",
+                    r"\bjava heap space\b",
+                    r"\boom\b",
+                    r"内存不足",
+                    r"内存耗尽",
+                ],
+                "检测到内存耗尽相关错误，粗略归类为被测系统异常。",
+                0.92,
+            ),
+            (
+                "文件系统异常",
+                [
+                    r"\bread-only file system\b",
+                    r"\bfilesystem is read-only\b",
+                    r"文件系统只读",
+                    r"只读文件系统",
+                ],
+                "检测到文件系统只读相关错误，粗略归类为被测系统异常。",
+                0.93,
+            ),
+            (
+                "网关或服务不可用",
+                [
+                    r"\binternal server error\b",
+                    r"\bservice unavailable\b",
+                    r"\bbad gateway\b",
+                    r"\bgateway timeout\b",
+                    r"\b502\s+bad gateway\b",
+                    r"\b503\s+service unavailable\b",
+                    r"\b504\s+gateway timeout\b",
+                    r"服务不可用",
+                    r"网关错误",
+                    r"网关超时",
+                ],
+                "检测到服务端或网关不可用相关错误，粗略归类为被测系统异常。",
+                0.86,
+            ),
+            (
+                "服务运行异常",
+                [
+                    r"\bapplication failed to start\b",
+                    r"\bprocess .*?(?:exited|terminated|killed)\b",
+                    r"\bsegmentation fault\b",
+                    r"服务启动失败",
+                    r"服务进程已退出",
+                    r"服务进程异常退出",
+                ],
+                "检测到服务进程运行异常，粗略归类为被测系统异常。",
+                0.88,
+            ),
+        ]
+
+        for sub_category, patterns, summary, confidence in target_system_rules:
+            if ApiAnalysisRuleEngine._matches_any(ctx.text, patterns):
+                return RuleAnalysisResult(
+                    hit=True,
+                    failure_category="被测系统异常",
+                    failure_sub_category=sub_category,
+                    failure_layer="target_system",
+                    summary=summary,
+                    confidence=confidence,
+                    tags=["被测系统异常", sub_category],
+                    evidence=ApiAnalysisRuleEngine._pick_evidence_by_patterns(
+                        ctx.text,
+                        patterns,
+                    ),
+                )
+
+        return RuleAnalysisResult(hit=False)
 
     @staticmethod
     def _match_extract_issue(ctx: AnalysisContext) -> RuleAnalysisResult:

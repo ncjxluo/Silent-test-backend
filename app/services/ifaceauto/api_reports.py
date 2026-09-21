@@ -398,17 +398,17 @@ class ApiReportsService:
         zentao_user = await ZentaoUserDao.get_zentao_one_user(user_key)
         if not zentao_user:
             return {"msg": "当前用户未绑定禅道账号，无法提交Bug"}
-        base_url = "https://api.deepseek.com/"
+        base_url = "https://api.xiaomimimo.com/v1"
         system_prompt = """你是一个专业的测试工程师，请将以下自动化测试数据转换为禅道Bug报告格式。
             你只需要提取步骤（第一步:通过|失败，第二步...），结果，期望, 严格按照{"title": "","content":{"step":"","result":"","expect":""}} 的格式，
         """
         client = AsyncOpenAI(
-            api_key="sk-a9fd2b9fc3974e87a69491b4ffb06fcd",
+            api_key="sk-cd77ajuzuod7rua8nlfn6kghcecssom1cejf23l2cu8f3crf",
             base_url=base_url,
             timeout=240.0
         )
         # completion = await client.chat.completions.create(model="deepseek-v4-flash",messages=[{"role": "system", "content": system_prompt}, {"role": "user", "content": json.dumps(case_data)}], stream=False) # type: ignore
-        completion = await client.chat.completions.create(model="deepseek-v4-flash", # type: ignore
+        completion = await client.chat.completions.create(model="mimo-v2.5", # type: ignore
                                                           messages=[{"role": "system", "content": system_prompt}, {"role": "user", "content": json.dumps(case_data)}],
                                                           temperature=0.7,
                                                           stream=False)  # type: ignore
