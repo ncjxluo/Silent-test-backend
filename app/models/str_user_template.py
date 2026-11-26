@@ -11,7 +11,6 @@ from typing import Optional
 class StrUserTemplate(SQLModel, table=True):
 
     __tablename__ = 'str_user_template'
-    # __tablename__ = 'str_user_schema_template'
 
     id: Optional[int] = Field(default=None, primary_key=True)
     t_user_name: str = Field(max_length=100, index=True, description="测试过程中用户的名字")

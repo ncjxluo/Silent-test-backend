@@ -267,7 +267,32 @@ class ApiReportsService:
                         param_dict = {}
                     sql_value = param_dict.get("sql") if isinstance(param_dict, dict) else None
                     if sql_value is not None:
-                        case_info["sql"] = sql_value  # 直接在 step 上新增 sql 字段
+                        case_info["sql"] = sql_value
+                        case_info["sql_permission"] = "未匹配到权限，可能为铺底数据"
+
+                        user_variables = step.get("user_variables")
+                        if isinstance(user_variables, str):
+                            try:
+                                user_variables = json.loads(user_variables)
+                            except json.JSONDecodeError:
+                                user_variables = {}
+                        if not isinstance(user_variables, dict):
+                            user_variables = {}
+
+                        username = user_variables.get("exec_username")
+                        dbtype = user_variables.get("dbtype")
+                        if (
+                            isinstance(sql_value, str) and sql_value
+                            and isinstance(username, str) and username.strip()
+                            and dbtype is not None and str(dbtype).strip()
+                        ):
+                            sql_permission = await ApiReportsDao.get_sql_permission(
+                                username=username.strip(),
+                                dbtype=str(dbtype).strip(),
+                                sql_value=sql_value,
+                            )
+                            if sql_permission:
+                                case_info["sql_permission"] = sql_permission
             case_info["child_item"] = grouped_steps.get(ck, [])
             result_list.append(case_info)
         return {"total_count": total_count, "cases": result_list}
@@ -408,7 +433,7 @@ class ApiReportsService:
             timeout=240.0
         )
         # completion = await client.chat.completions.create(model="deepseek-v4-flash",messages=[{"role": "system", "content": system_prompt}, {"role": "user", "content": json.dumps(case_data)}], stream=False) # type: ignore
-        completion = await client.chat.completions.create(model="mimo-v2.5", # type: ignore
+        completion = await client.chat.completions.create(model="mimo-v2.6-flash", # type: ignore
                                                           messages=[{"role": "system", "content": system_prompt}, {"role": "user", "content": json.dumps(case_data)}],
                                                           temperature=0.7,
                                                           stream=False)  # type: ignore

@@ -4,11 +4,12 @@
 # @File    : funct_testcase_services.py
 # @Description :
 import json
+import logging
 from datetime import datetime
 
 from app.dao.message_center.message_dao import MessageDao
 from app.dao.test_resource.funct_case_sync_log_dao import FunctCaseSyncLogDao
-from app.dao.test_resource.funct_testcase_dao import FunctTestCaseDao
+from app.dao.test_resource.funct_testcase_dao import FunctBranchCreationError, FunctTestCaseDao
 import uuid
 from app.models.str_funct_case_sync_log import StrFunctCaseSyncLog
 from app.models.str_funct_case_sync_log_detail import StrFunctCaseSyncLogDetail
@@ -20,6 +21,9 @@ from typing import List
 from itertools import groupby
 from app.utils.my_util import is_empty
 from app.utils.send_message import send_mes
+
+
+logger = logging.getLogger(__name__)
 
 
 class FunctCaseService:
@@ -72,6 +76,18 @@ class FunctCaseService:
     async def get_funct_case_project() -> dict:
         data = await FunctTestCaseDao.get_funct_case_project()
         return {"funct_case_projects": data}
+
+    @staticmethod
+    async def add_funct_case_branch(funct_project_key: str) -> dict:
+        try:
+            return await FunctTestCaseDao.create_master_branch_if_absent(
+                funct_project_key, str(uuid.uuid4())
+            )
+        except FunctBranchCreationError as exc:
+            return {"error_code": exc.error_code, "message": str(exc)}
+        except Exception:
+            logger.exception("创建功能项目 master 分支失败，project_key=%s", funct_project_key)
+            return {"error_code": "DATABASE_ERROR", "message": "创建 master 分支失败，请稍后重试"}
 
     @staticmethod
     async def get_funct_case_branch(funct_project_key: str) -> dict:

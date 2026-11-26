@@ -9,7 +9,7 @@ from datetime import datetime
 from fastapi import APIRouter, Depends
 from app.core.dependencies import get_current_user
 from app.schemas.base import ApiResponse
-from app.schemas.test_resource.funct_testcase_schema import (AddFunctCaseProjectRequest, FunctCaseProjectResponse, EditFunctCaseProjectRequest,
+from app.schemas.test_resource.funct_testcase_schema import (AddFunctCaseProjectRequest, AddFunctCaseBranchRequest, AddFunctCaseBranchResponse, FunctCaseProjectResponse, EditFunctCaseProjectRequest,
                                                              DelFunctCaseProjectRequest, FunctCaseBranchResponse, AddFunctCaseFolderRequest, FunctCaseFoldersResponse,
                                                              FunctCaseResponse, ZentaoProductsResponse,ZentaoStoriesResponse,AddFunctCaseRequest,DelFunctCaseRequest,
                                                              EditFunctCaseRequest, SyncExecutionStatusRequest, FunctCaseSyncLogResponse,
@@ -17,6 +17,7 @@ from app.schemas.test_resource.funct_testcase_schema import (AddFunctCaseProject
 from typing import List
 from app.services.test_resource.funct_testcase_services import FunctCaseService
 from app.services.test_resource.funct_case_set_services import FunctCaseSetService
+from app.utils.str_operation_decorator import log_operation
 
 router = APIRouter()
 
@@ -45,6 +46,19 @@ async def edit_funct_case_projects(obj:EditFunctCaseProjectRequest, current_user
 async def del_funct_case_projects(obj:DelFunctCaseProjectRequest, current_user_key: str = Depends(get_current_user)):
     res = await FunctCaseService.del_funct_case_project(obj.funct_project_key)
     return ApiResponse(data=res) # type: ignore
+
+@router.post("/add_funct_case_branch", response_model=ApiResponse[AddFunctCaseBranchResponse])
+@log_operation(module="功能用例", operation="新增", content="手动创建 master 分支")
+async def add_funct_case_branch(
+    obj: AddFunctCaseBranchRequest,
+    current_user_key: str = Depends(get_current_user),
+):
+    res = await FunctCaseService.add_funct_case_branch(obj.funct_project_key)
+    if res.get("error_code"):
+        return ApiResponse.fail(message=res["message"])
+    message = "master 分支创建成功" if res["created"] else "master 分支已存在"
+    return ApiResponse.success(data=res, message=message)
+
 
 @router.get("/get_funct_case_branchs",response_model=ApiResponse[FunctCaseBranchResponse])
 async def get_funct_case_branchs(funct_project_key:str=None, current_user_key: str = Depends(get_current_user)):

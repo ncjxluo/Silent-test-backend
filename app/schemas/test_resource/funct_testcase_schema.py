@@ -7,7 +7,7 @@
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class AddFunctCaseProjectRequest(BaseModel):
@@ -44,6 +44,12 @@ class EditFunctCaseProjectRequest(BaseModel):
     zentao_product_name: str
 
 
+class AddFunctCaseBranchRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    funct_project_key: str = Field(min_length=1, max_length=100)
+
+
 class FunctCaseBranchItem(BaseModel):
     funct_branch_key: str
     funct_branch_name: str
@@ -52,6 +58,11 @@ class FunctCaseBranchItem(BaseModel):
 
 class FunctCaseBranchResponse(BaseModel):
     funct_case_branchs: List[FunctCaseBranchItem]
+
+
+class AddFunctCaseBranchResponse(BaseModel):
+    created: bool
+    branch: FunctCaseBranchItem
 
 
 class FunctCaseFoldersItem(BaseModel):

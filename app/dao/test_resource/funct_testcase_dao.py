@@ -23,6 +23,12 @@ from app.models.str_funct_case_cleanup_batch import StrFunctCaseCleanupBatch
 from app.models.str_funct_case_cleanup_item import StrFunctCaseCleanupItem
 
 
+class FunctBranchCreationError(ValueError):
+    def __init__(self, error_code: str, message: str):
+        super().__init__(message)
+        self.error_code = error_code
+
+
 class FunctTestCaseDao:
     @staticmethod
     def _apply_case_filters(query, creator_nickname_col, creator_username_col, creator_user_key_col,
@@ -251,11 +257,62 @@ class FunctTestCaseDao:
             return int(result.scalar() or 0)
 
     @staticmethod
+    async def create_master_branch_if_absent(funct_project_key: str, funct_branch_key: str) -> dict:
+        """锁定所属项目后检查并创建 master，所有检查和写入共用一个事务。"""
+        async with async_session() as session:
+            project_result = await session.execute(
+                select(StrFunctProject).where(and_(
+                    StrFunctProject.funct_project_key == funct_project_key,
+                    StrFunctProject.is_delete == 0,
+                )).with_for_update()
+            )
+            if project_result.scalars().first() is None:
+                raise FunctBranchCreationError("PROJECT_NOT_FOUND", "功能项目不存在或已删除")
+
+            # 使用锁定读，等待其他创建请求后也能看到其刚提交的 master。
+            branch_result = await session.execute(
+                select(StrFunctBranch).where(and_(
+                    StrFunctBranch.funct_project_key == funct_project_key,
+                    StrFunctBranch.is_delete == 0,
+                    func.lower(func.trim(StrFunctBranch.funct_branch_name)) == "master",
+                )).with_for_update()
+            )
+            masters = branch_result.scalars().all()
+            if len(masters) > 1:
+                raise FunctBranchCreationError(
+                    "MASTER_BRANCH_AMBIGUOUS", "该项目存在多个有效 master 分支，请先处理重复分支"
+                )
+
+            created = not masters
+            branch = masters[0] if masters else StrFunctBranch(
+                funct_project_key=funct_project_key,
+                funct_branch_key=funct_branch_key,
+                funct_branch_name="master",
+                is_default=1,
+                is_delete=0,
+            )
+            if created:
+                session.add(branch)
+                await session.commit()
+
+            return {
+                "created": created,
+                "branch": {
+                    "funct_branch_key": branch.funct_branch_key,
+                    "funct_branch_name": branch.funct_branch_name,
+                    "is_default": branch.is_default,
+                },
+            }
+
+    @staticmethod
     async def get_funct_case_branch(funct_project_key: str) -> dict:
         async with async_session() as session:
             query = select(StrFunctBranch.funct_branch_key,
                            StrFunctBranch.funct_branch_name,
-                           StrFunctBranch.is_default).where(StrFunctBranch.funct_project_key == funct_project_key).order_by(
+                           StrFunctBranch.is_default).where(and_(
+                               StrFunctBranch.funct_project_key == funct_project_key,
+                               StrFunctBranch.is_delete == 0,
+                           )).order_by(
                 StrFunctBranch.id)
             result = await session.execute(query)
             funct_project = result.mappings().all()

@@ -17,7 +17,7 @@ SCHEMA = get_config().get("db").get("schema")
 DATABASE_URL = f"mysql+asyncmy://{UNAME}:{PASSWD}@{IP}:{PORT}/{SCHEMA}"
 
 engine = create_async_engine(DATABASE_URL,
-            echo=True,                # 是否展示sql
+            echo=False,                # 是否展示sql
             future=True,              # 开启未来模式
             pool_size=10,             # 连接池中保持的连接数量
             max_overflow=20,          # 在pool_size之外最多还能开多少连接（峰值负载时）

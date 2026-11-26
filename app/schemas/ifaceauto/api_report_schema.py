@@ -132,6 +132,7 @@ class CaseResponse(BaseModel):
     case_key: Optional[str]
     case_status: Optional[str]
     sql: Optional[str] = None
+    sql_permission: Optional[str] = None
     remarks: Optional[str]
     sum_zentao_status: Optional[str] = None
     ai_analysis_status: Optional[str] = None

@@ -10,6 +10,8 @@ from app.models.str_test_suite import StrTestSuite
 from app.models.str_test_plan import StrTestPlan
 from app.models.str_test_case import StrTestCase
 from app.models.str_test_case_step import StrTestCaseStep
+from app.models.str_test_template import StrTestTemplate
+from app.models.str_test_schema_template import StrTestSchemaTemplate
 from app.models.str_api_analysis_case_result import StrApiAnalysisCaseResult
 from app.models.str_api_node import StrApiAgent
 from app.models.str_sys_user import StrSysUser
@@ -20,6 +22,37 @@ from typing import List, Optional
 
 
 class ApiReportsDao:
+    @staticmethod
+    async def get_sql_permission(username: str, dbtype: str, sql_value: str):
+        if "_instance_" in username.lower():
+            model = StrTestTemplate
+        elif "_schema_" in username.lower():
+            model = StrTestSchemaTemplate
+        else:
+            return None
+
+        async with async_session() as session:
+            query = select(
+                model.username, model.dbtype, model.sql, model.sql_permission
+            ).where(and_(
+                model.username == username,
+                model.dbtype == dbtype,
+                model.sql == sql_value,
+                model.sql_permission.is_not(None),
+            ))
+            result = await session.execute(query)
+            permissions = {
+                permission.strip()
+                for db_username, db_type, db_sql, permission in result.all()
+                if db_username == username
+                and str(db_type) == dbtype
+                and db_sql == sql_value
+                and isinstance(permission, str)
+                and permission.strip()
+            }
+
+        return "；".join(sorted(permissions)) if permissions else None
+
     @staticmethod
     async def set_suite_status(suite_key:str, status:str):
         async with async_session() as session:

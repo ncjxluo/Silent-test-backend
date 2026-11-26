@@ -13,7 +13,6 @@ from sqlalchemy import SMALLINT
 class StrSqlTemplate(SQLModel, table=True):
 
     __tablename__ = 'str_sql_template'
-    # __tablename__ = 'str_sql_schema_template'
 
     id: Optional[int] = Field(default=None, primary_key=True)
     sql_type: str = Field(max_length=20, index=True, description="sql语句的类型(给哪个数据使用的)")

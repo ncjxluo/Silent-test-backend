@@ -11,7 +11,6 @@ from typing import Optional
 class StrTestTemplate(SQLModel, table=True):
 
     __tablename__ = 'str_test_template'
-    # __tablename__ = 'str_test_schema_template'
 
     id: Optional[int] = Field(default=None, primary_key=True)
     username: str = Field(max_length=100, index=True, description="测试过程中,使用的用户")
@@ -20,3 +19,4 @@ class StrTestTemplate(SQLModel, table=True):
     dbtype: str = Field(max_length=100, description="数据库的类型")
     sql: str = Field(sa_type=LONGTEXT, description="执行的sql语句")
     expect: str = Field(max_length=200, description="执行之后的期望")
+    sql_permission: Optional[str] = Field(default=None, max_length=2000, description="执行sql期望权限")
