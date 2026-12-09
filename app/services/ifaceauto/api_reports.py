@@ -11,7 +11,7 @@ from app.models.str_test_case import StrTestCase
 from app.models.str_test_suite import StrTestSuite
 from app.models.str_test_plan import StrTestPlan
 from app.schemas.ifaceauto.api_report_schema import CasesStatisticResponse,CaseStatisticInterFace,CasesResponse,CasesItem
-from typing import List
+from typing import List, Optional
 from collections import defaultdict
 from itertools import groupby
 from app.utils.my_util import is_empty
@@ -122,12 +122,12 @@ class ApiReportsService:
         }
 
     @staticmethod
-    async def get_all_plans(suite_key: str, current_page:int = 1, current_count:int = 30, plan_name:str = None):
+    async def get_all_plans(suite_key: str, current_page:int = 1, current_count:int = 30, plan_name:str = None, sort_order: Optional[str] = None):
         if suite_key == '-1111111':
             plans = []
             total_count = [0]
         else:
-            plan_rows = await ApiReportsDao.get_all_plans_new(suite_key, current_page, current_count,plan_name)
+            plan_rows = await ApiReportsDao.get_all_plans_new(suite_key, current_page, current_count, plan_name, sort_order)
             total_count = await ApiReportsDao.get_all_plans_counts(suite_key,plan_name)
             plans = [dict(plan) for plan in plan_rows]
             plan_keys = [plan.get("plan_key") for plan in plans]

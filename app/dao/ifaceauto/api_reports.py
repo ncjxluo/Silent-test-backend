@@ -254,7 +254,7 @@ class ApiReportsDao:
             return result.scalar_one_or_none()
 
     @staticmethod
-    async def get_all_plans_new(suite_key: str, current_page: int, current_count: int, plan_name:str):
+    async def get_all_plans_new(suite_key: str, current_page: int, current_count: int, plan_name:str, sort_order: Optional[str] = None):
         async with async_session() as session:
             subquery = select(StrTestPlan.id,
                        StrTestPlan.suite_key,
@@ -274,7 +274,13 @@ class ApiReportsDao:
                 subquery = subquery.where(
                     StrTestPlan.plan_name.ilike(f'%{plan_name}%')
                 )
-            subquery = subquery.group_by(StrTestPlan.plan_key).order_by(desc(StrTestPlan.created_at)).offset((current_page - 1) * current_count).limit(current_count)
+            if sort_order == "asc":
+                ordering = (StrTestPlan.plan_name.asc(), StrTestPlan.id.asc())
+            elif sort_order == "desc":
+                ordering = (StrTestPlan.plan_name.desc(), StrTestPlan.id.asc())
+            else:
+                ordering = (StrTestPlan.created_at.desc(), StrTestPlan.id.desc())
+            subquery = subquery.group_by(StrTestPlan.plan_key).order_by(*ordering).offset((current_page - 1) * current_count).limit(current_count)
             result = await session.execute(
                 subquery
             )

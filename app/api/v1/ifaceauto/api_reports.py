@@ -5,7 +5,7 @@
 # @Description : 接口自动化报告的路由
 
 from fastapi import APIRouter, Depends
-from typing import List
+from typing import List, Literal, Optional
 from app.core.dependencies import get_current_user
 from app.services.ifaceauto.api_reports import ApiReportsService
 from app.schemas.ifaceauto.api_report_schema import GroupedSuitesResponse, PlansResponse, CasesStatisticResponse,CasesResponse,PathSelectResponse,EditCaseRequest,SubmitZentaoRequest,MonitorReportRequest,CasesAiResponse,SuiteReportSummaryResponse
@@ -30,8 +30,8 @@ async def get_suite_report_summary(suite_key: str, current_user_key: str = Depen
 
 
 @router.get("/get_api_all_plans",response_model=ApiResponse[PlansResponse])
-async def get_api_all_plans(suite_key:str = '-1111111', current_page:int = 1, current_count:int = 30, plan_name:str = None, current_user_key: str = Depends(get_current_user)):
-    plans = await ApiReportsService.get_all_plans(suite_key, current_page, current_count, plan_name)
+async def get_api_all_plans(suite_key:str = '-1111111', current_page:int = 1, current_count:int = 30, plan_name:str = None, sort_order: Optional[Literal["asc", "desc"]] = None, current_user_key: str = Depends(get_current_user)):
+    plans = await ApiReportsService.get_all_plans(suite_key, current_page, current_count, plan_name, sort_order)
     return ApiResponse(data=plans) # type: ignore
 
 
