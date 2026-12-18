@@ -12,7 +12,10 @@ import uvicorn
 from app.utils.helper import get_config
 from app.api.router import api_router
 from fastapi.middleware.cors import CORSMiddleware
-from app.api.v1.time_job import api_agent_watchdog, api_suite_status_watchdog, api_plan_analysis_watchdog, api_case_analysis_worker_manager
+from app.api.v1.time_job import (
+    api_agent_watchdog, api_suite_status_watchdog, api_plan_analysis_watchdog,
+    api_case_analysis_worker_manager, testing_overtime_watchdog,
+)
 import asyncio
 from contextlib import asynccontextmanager
 from app.mcp.server import mcp_app
@@ -29,7 +32,12 @@ async def lifespan(app:FastAPI):
     asyncio.create_task(api_suite_status_watchdog())
     asyncio.create_task(api_plan_analysis_watchdog())
     asyncio.create_task(api_case_analysis_worker_manager())
-    yield
+    overtime = asyncio.create_task(testing_overtime_watchdog())
+    try:
+        yield
+    finally:
+        overtime.cancel()
+        await asyncio.gather(overtime, return_exceptions=True)
 
 @asynccontextmanager
 async def combined_lifespan(app: FastAPI):

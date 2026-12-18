@@ -6,24 +6,11 @@
 
 import httpx
 
-async def send_mes(mes_url:str, mes_info:str):
-    """
-    发送消息的函数
-    :param mes_url: 机器人的链接
-    :param mes_info: 发送的内容
-    :return:
-    """
-    headers = {"Content-Type": "application/json"}
-    message_info = {
-        "msgtype": "text",
-        "text": {
-            "content": f"{mes_info}",
-            "mentioned_mobile_list": ["@all"]
-        }
-    }
+
+async def send_mes(mes_url: str, mes_info: str, *, mention_all: bool = True) -> httpx.Response:
+    """发送群机器人文本，保留部署通知默认提醒全员的行为。"""
+    text = {"content": str(mes_info)}
+    if mention_all:
+        text["mentioned_mobile_list"] = ["@all"]
     async with httpx.AsyncClient() as client:
-        mes_response = await client.post(
-            url=mes_url,
-            json=message_info,
-            headers=headers
-        )
+        return await client.post(mes_url, json={"msgtype": "text", "text": text})

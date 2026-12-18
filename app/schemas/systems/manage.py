@@ -55,6 +55,7 @@ class TodoNoticeItemResponse(BaseResponseModel):
     todo_title: Optional[str]
     todo_content: Optional[str]
     todo_status: Optional[str]
+    is_read: int
     biz_type: Optional[str]
     biz_key: Optional[str]
     project_key: Optional[str]
@@ -64,10 +65,20 @@ class TodoNoticeItemResponse(BaseResponseModel):
     created_at: Optional[datetime]
 
 
+class OvertimeAlert(BaseModel):
+    notice_key: str
+    todo_title: str
+
+
+class ReadOvertimeRequest(BaseModel):
+    notice_keys: List[str] = Field(min_length=1)
+
+
 class TodoNoticeListResponse(BaseResponseModel):
 
     total_count: int
     notice_list: List[TodoNoticeItemResponse]
+    overtime_alerts: List[OvertimeAlert] = Field(default_factory=list)
 
 
 class CompleteTodoNoticeRequest(BaseModel):

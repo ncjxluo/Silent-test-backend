@@ -1,620 +1,296 @@
-# -*- coding: utf-8 -*-
-# @Time    : 2026/3/9 17:21
-# @Author  : lwc
-# @File    : task_center_dao.py
-# @Description :
-import uuid
-
+"""需求任务中心的数据访问。一次业务写入共用同一会话和事务。"""
+from contextlib import asynccontextmanager
 from datetime import datetime
+
+from sqlalchemy import delete, func, or_, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
 from app.core.db import async_session
-from sqlmodel import select,delete,update,and_,desc,func,or_,literal
-from typing import List
-from app.models.str_kanban_boards import StrKanbanBoards
-from app.models.str_kanban_columns import StrKanbanColumns
-from app.models.str_testing_task import StrTestingTask
-from app.models.str_testing_task_details import StrTestingTaskDetails
-from app.models.str_task_column_log import StrTaskColumnLog
-from app.utils.my_util import is_empty
+from app.models.str_sys_menu import StrSysMenu
+from app.models.str_sys_message import StrSysMessage as Message
+from app.models.str_sys_role import StrSysRole
+from app.models.str_sys_role_menu import StrSysRoleMenu
+from app.models.str_sys_user import StrSysUser as User
+from app.models.str_sys_user_role import StrSysUserRole
+from app.models.str_testing_board import StrTestingBoard as Board
+from app.models.str_testing_column import StrTestingColumn as Column
+from app.models.str_testing_product import StrTestingProduct as Product
+from app.models.str_testing_task import StrTestingTask as Task
+from app.models.str_testing_task_log import StrTestingTaskLog as Log
+from app.models.str_testing_version import StrTestingVersion as Version
+from app.models.str_todo_notice import StrTodoNotice as Todo
+
 
 class TaskCenterDao:
+    def __init__(self, session: AsyncSession):
+        self.session = session
 
-    @staticmethod
-    async def add_kanban_temp(kanban_key:str, board_name:str, kanban_columns:List, board_description:str) -> dict:
-        try:
-            async with async_session() as session:
-                kanban = StrKanbanBoards(
-                    board_key = kanban_key,
-                    board_name=board_name,
-                    board_description=board_description
-                )
-                kanban_column_list = []
-                for item in kanban_columns:
-                    kanban_column = StrKanbanColumns(
-                        board_key = kanban_key,
-                        column_key = item.get("column_key"),
-                        column_name=item.get("column_name"),
-                        sort_order=item.get("sort_order"),
-                        column_status=item.get("column_status"),
-                        time_ratio=item.get("time_ratio"),
-                    )
-                    kanban_column_list.append(kanban_column)
-                session.add(kanban)
-                session.add_all(kanban_column_list)
-                await session.commit()
-            return {"msg": "新增成功"}
-        except Exception as e:
-            return {"msg": "新增失败"}
-
-    @staticmethod
-    async def get_kanban_temp(k_name:str, current_page:int, current_count:int) -> dict:
-        async with (async_session() as session):
-            query = select(StrKanbanBoards.board_key, StrKanbanBoards.board_name, StrKanbanBoards.board_description,
-                           StrKanbanColumns.column_key, StrKanbanColumns.column_name, StrKanbanColumns.sort_order, StrKanbanColumns.column_status, StrKanbanColumns.time_ratio).join(
-                StrKanbanColumns, StrKanbanColumns.board_key == StrKanbanBoards.board_key, isouter=True
-            ).order_by(StrKanbanColumns.board_key,StrKanbanColumns.sort_order)
-            if not is_empty(k_name):
-                query = query.where(
-                        StrKanbanBoards.board_name.like(f"{k_name}")
-                    )
-            query = query.order_by(desc(StrKanbanBoards.created_at)).offset(
-                (current_page - 1) * current_count).limit(
-                current_count)
-            result = await session.execute(query)
-            res_data = result.mappings().all()
-        return res_data
-
-    @staticmethod
-    async def get_kanban_temp_count(k_name:str) -> dict:
-        async with (async_session() as session):
-            query = select(
-                func.count(StrKanbanBoards.board_key)
-            )
-            if not is_empty(k_name):
-                query = query.where(
-                    StrKanbanBoards.board_name.like(f"{k_name}")
-                )
-            result = await session.execute(query)
-            res_data = result.one()
-        return res_data
-
-    @staticmethod
-    async def edit_kanban_temp(kanban_key: str, board_name: str, kanban_columns: List, board_description: str) -> dict:
-        try:
-            async with async_session() as session:
-                u_k_t_sql = update(StrKanbanBoards).where(StrKanbanBoards.board_key == kanban_key).values(
-                    board_name = board_name,
-                    board_description = board_description
-                )
-                await session.execute(u_k_t_sql)
-                kanban_column_list = []
-                for item in kanban_columns:
-                    if item.get("column_key") is None:
-                        kanban_column = StrKanbanColumns(
-                            board_key=kanban_key,
-                            column_key=str(uuid.uuid4()),
-                            column_name=item.get("column_name"),
-                            sort_order=item.get("sort_order"),
-                            column_status=item.get("column_status"),
-                            time_ratio=item.get("time_ratio"),
-                        )
-                        kanban_column_list.append(kanban_column)
-                    else:
-                        u_k_c_sql = update(StrKanbanColumns).where(
-                            and_(
-                                StrKanbanColumns.board_key == kanban_key,
-                                StrKanbanColumns.column_key == item.get("column_key")
-                            )
-                        ).values(
-                            column_name = item.get("column_name"),
-                            sort_order= item.get("sort_order"),
-                            column_status=item.get("column_status"),
-                            time_ratio=item.get("time_ratio"),
-                        )
-                        await session.execute(u_k_c_sql)
-                session.add_all(kanban_column_list)
-                await session.commit()
-            return {"msg": "编辑成功"}
-        except Exception as e:
-            return {"msg": "编辑失败"}
-
-    @staticmethod
-    async def del_kanban_temp(board_key:str) -> dict:
-        try:
-            async with async_session() as session:
-                d_sql = delete(StrKanbanBoards).where(StrKanbanBoards.board_key == board_key)
-                d_c_sql = delete(StrKanbanColumns).where(StrKanbanColumns.board_key == board_key)
-                await session.execute(d_sql)
-                await session.execute(d_c_sql)
-                await session.commit()
-            return {"msg": "删除成功"}
-        except Exception as e:
-            return {"msg": "删除失败"}
-
-
-    @staticmethod
-    async def del_kanban_column(column_key:str) -> dict:
-        try:
-            async with async_session() as session:
-                d_sql = delete(StrKanbanColumns).where(StrKanbanColumns.column_key == column_key)
-                await session.execute(d_sql)
-                await session.commit()
-            return {"msg": "删除成功"}
-        except Exception as e:
-            return {"msg": "删除失败"}
-
-    @staticmethod
-    async def add_task(task_key: str, task_name: str, task_num: int, version_num: str, release_time: str,
-                       is_complete:str, task_details: List) -> dict:
-        try:
-            async with async_session() as session:
-                task = StrTestingTask(
-                    task_key = task_key,
-                    task_name = task_name,
-                    task_num = task_num,
-                    version_num = version_num,
-                    release_time = release_time,
-                    is_complete = is_complete,
-                )
-                column_keys = [item.get("column_key") for item in task_details]
-                col_map = {}
-                if column_keys:
-                    col_query = select(StrKanbanColumns.column_key, StrKanbanColumns.column_name).where(
-                        StrKanbanColumns.column_key.in_(column_keys)
-                    )
-                    col_result = await session.execute(col_query)
-                    col_map = {row[0]: row[1] for row in col_result.all()}
-
-                task_details_list = []
-                log_list = []
-                for item in task_details:
-                    c_key = item.get("column_key")
-                    task_detail = StrTestingTaskDetails(
-                        task_details_key = item.get("task_details_key"),
-                        task_key = task_key,
-                        task_details_title = item.get("task_details_title"),
-                        correlation_num = item.get("correlation_num"),
-                        description = item.get("description"),
-                        priority = item.get("priority"),
-                        assignee_key = item.get("assignee_key"),
-                        expect_day = item.get("expect_day"),
-                        board_key =  item.get("board_key"),
-                        column_key = c_key,
-                        is_complete = is_complete,
-                    )
-                    task_details_list.append(task_detail)
-                    log_list.append(StrTaskColumnLog(
-                        task_details_key=item.get("task_details_key"),
-                        column_key=c_key,
-                        column_name=col_map.get(c_key, ''),
-                        entered_at=datetime.now(),
-                    ))
-                print(task_details_list)
-                session.add(task)
-                session.add_all(task_details_list)
-                session.add_all(log_list)
-                await session.commit()
-            return {"msg": "新增成功"}
-        except Exception as e:
-            print(f'错误:{e}')
-            return {"msg": "新增失败"}
-
-    @staticmethod
-    async def edit_task(task_key: str, task_name: str, task_num: int, version_num: str, release_time: str, board_key:str, columns_key:str, task_details: List) -> dict:
-        try:
-            async with async_session() as session:
-                u_task_sql = update(StrTestingTask).where(StrTestingTask.task_key == task_key).values(
-                    task_name=task_name,
-                    task_num=task_num,
-                    version_num=version_num,
-                    release_time=release_time,
-                )
-                await session.execute(u_task_sql)
-                col_name = ''
-                if columns_key:
-                    col_q = select(StrKanbanColumns.column_name).where(StrKanbanColumns.column_key == columns_key)
-                    col_r = await session.execute(col_q)
-                    col_name = col_r.scalar_one_or_none() or ''
-                task_details_list = []
-                log_list = []
-                for item in task_details:
-                    if '新增' in item.get("task_details_key"):
-                        d_key = str(uuid.uuid4())
-                        task_detail = StrTestingTaskDetails(
-                            task_details_key=d_key,
-                            task_key=task_key,
-                            task_details_title=item.get("task_details_title"),
-                            correlation_num=item.get("correlation_num"),
-                            description=item.get("description"),
-                            priority=item.get("priority"),
-                            assignee_key=item.get("assignee_key"),
-                            expect_day=item.get("expect_day"),
-                            board_key=board_key,
-                            column_key=columns_key,
-                            is_complete='未开始',
-                        )
-                        task_details_list.append(task_detail)
-                        log_list.append(StrTaskColumnLog(
-                            task_details_key=d_key,
-                            column_key=columns_key,
-                            column_name=col_name,
-                            entered_at=datetime.now(),
-                        ))
-
-                    else:
-                        u_task_d_sql = update(StrTestingTaskDetails).where(
-                            and_(
-                                StrTestingTaskDetails.task_key == task_key,
-                                StrTestingTaskDetails.task_details_key == item.get("task_details_key")
-                            )
-                        ).values(
-                            task_details_title=item.get("task_details_title"),
-                            correlation_num=item.get("correlation_num"),
-                            description=item.get("description"),
-                            priority=item.get("priority"),
-                            assignee_key=item.get("assignee_key"),
-                            expect_day=item.get("expect_day")
-                        )
-                        await session.execute(u_task_d_sql)
-                session.add_all(task_details_list)
-                session.add_all(log_list)
-
-
-                await session.commit()
-            return {"msg": "编辑成功"}
-        except Exception as e:
-            print(f'错误:{e}')
-            return {"msg": "编辑失败"}
-
-    @staticmethod
-    async def del_task(task_key: str) -> dict:
-        try:
-            async with async_session() as session:
-                d_sql = delete(StrTestingTask).where(StrTestingTask.task_key == task_key)
-                d_c_sql = delete(StrTestingTaskDetails).where(StrTestingTaskDetails.task_key == task_key)
-                await session.execute(d_sql)
-                await session.execute(d_c_sql)
-                await session.commit()
-            return {"msg": "删除成功"}
-        except Exception as e:
-            return {"msg": "删除失败"}
-
-    @staticmethod
-    async def del_task_details(task_details_key: str) -> dict:
-        try:
-            async with async_session() as session:
-                d_sql = delete(StrTestingTaskDetails).where(StrTestingTaskDetails.task_details_key == task_details_key)
-                await session.execute(d_sql)
-                await session.commit()
-            return {"msg": "删除成功"}
-        except Exception as e:
-            return {"msg": "删除失败"}
-
-    @staticmethod
-    async def get_kanban_position_column_key(kanban_key:str, place:str) -> dict:
-        """
-        获取列最大火最小的key值
-        :param kanban_key:
-        :param place:
-        :return:
-        """
-        async with (async_session() as session):
-            query = select(
-                StrKanbanColumns.column_key
-            ).where(StrKanbanColumns.board_key == kanban_key)
-            if place == '1':
-                query = query.order_by(StrKanbanColumns.sort_order)
-            else:
-                query = query.order_by(desc(StrKanbanColumns.sort_order))
-            query = query.limit(1)
-            result = await session.execute(query)
-            res_data = result.one()
-        return res_data
-
-    @staticmethod
-    async def get_tasks(task_label_name: str, task_condition: str, current_page: int, current_count: int) -> dict:
-        print("我来了")
+    @classmethod
+    @asynccontextmanager
+    async def open(cls, *, write=False):
         async with async_session() as session:
-            # 1. 构建主表查询（先分页）
-            main_query = select(StrTestingTask)
+            try:
+                yield cls(session)
+                if write:
+                    await session.commit()
+            except Exception:
+                await session.rollback()
+                raise
 
-            # 筛选完成状态
-            if task_label_name != '全部':
-                main_query = main_query.where(StrTestingTask.is_complete == task_label_name)
-
-            # 处理搜索条件（不含详情字段）
-            if not is_empty(task_condition):
-                # 先查询符合条件的详情表 task_key
-                detail_keys_query = select(StrTestingTaskDetails.task_key).where(
-                    StrTestingTaskDetails.task_details_title.like(f"%{task_condition}%")
-                ).distinct()
-                detail_keys_result = await session.execute(detail_keys_query)
-                detail_task_keys = detail_keys_result.scalars().all()
-
-                # 构建主表搜索条件
-                search_conditions = or_(
-                    StrTestingTask.task_name.like(f"%{task_condition}%"),
-                    StrTestingTask.version_num.like(f"%{task_condition}%")
-                )
-                if detail_task_keys:
-                    search_conditions = or_(
-                        search_conditions,
-                        StrTestingTask.task_key.in_(detail_task_keys)
-                    )
-
-                main_query = main_query.where(search_conditions)
-
-            # 主表排序和分页
-            main_query = main_query.order_by(desc(StrTestingTask.created_at)).offset(
-                (current_page - 1) * current_count
-            ).limit(current_count)
-
-            main_result = await session.execute(main_query)
-            main_tasks = main_result.scalars().all()
-
-            if not main_tasks:
-                return []
-
-            # 2. 批量查询详情
-            task_keys = [task.task_key for task in main_tasks]
-            details_query = select(StrTestingTaskDetails).where(
-                StrTestingTaskDetails.task_key.in_(task_keys)
-            ).order_by(StrTestingTaskDetails.task_key, StrTestingTaskDetails.assignee_key)
-
-            details_result = await session.execute(details_query)
-            all_details = details_result.scalars().all()
-
-            # 3. 组装结果（保持原有左连接的一对多结构）
-            from collections import defaultdict
-            details_map = defaultdict(list)
-            for detail in all_details:
-                details_map[detail.task_key].append(detail)
-
-            # 4. 构建最终结果（与原来join查询的结果格式一致）
-            res_data = []
-            for task in main_tasks:
-                task_details = details_map.get(task.task_key, [])
-                if task_details:
-                    for detail in task_details:
-                        res_data.append({
-                            'task_key': task.task_key,
-                            'task_name': task.task_name,
-                            'version_num': task.version_num,
-                            'task_num': task.task_num,
-                            'release_time': task.release_time,
-                            'is_complete': task.is_complete,
-                            'task_details_key': detail.task_details_key,
-                            'task_details_title': detail.task_details_title,
-                            'assignee_key': detail.assignee_key,
-                            'board_key': detail.board_key,
-                            'correlation_num': detail.correlation_num,
-                            'description': detail.description,
-                            'priority': detail.priority,
-                            'expect_day': detail.expect_day
-                        })
-                else:
-                    # 没有详情时也返回一条记录（对应左连接）
-                    res_data.append({
-                        'task_key': task.task_key,
-                        'task_name': task.task_name,
-                        'version_num': task.version_num,
-                        'task_num': task.task_num,
-                        'release_time': task.release_time,
-                        'is_complete': task.is_complete,
-                        'task_details_key': None,
-                        'task_details_title': None,
-                        'assignee_key': None,
-                        'board_key': None,
-                        'correlation_num': None,
-                        'description': None,
-                        'priority': None,
-                        'expect_day': None
-                    })
-
-            return res_data
-    # async def get_tasks(task_label_name:str, task_condition:str, current_page: int, current_count: int) -> dict:
-    #     print("我来了")
-    #     async with (async_session() as session):
-    #         query = select(
-    #             StrTestingTask.task_key,StrTestingTask.task_name,StrTestingTask.version_num,StrTestingTask.task_num,StrTestingTask.release_time,StrTestingTask.is_complete,
-    #             StrTestingTaskDetails.task_details_key,StrTestingTaskDetails.task_details_title,StrTestingTaskDetails.assignee_key,StrTestingTaskDetails.board_key,
-    #             StrTestingTaskDetails.correlation_num,StrTestingTaskDetails.description,StrTestingTaskDetails.priority,StrTestingTaskDetails.expect_day
-    #         ).join(StrTestingTaskDetails, StrTestingTaskDetails.task_key == StrTestingTask.task_key, isouter=True).order_by(StrTestingTaskDetails.task_key,StrTestingTaskDetails.assignee_key)
-    #         if task_label_name != '全部':
-    #             query = query.where(StrTestingTask.is_complete == task_label_name)
-    #         if not is_empty(task_condition):
-    #             query = query.where(
-    #                 or_(
-    #                     StrTestingTask.task_name.like(f"{task_condition}"),
-    #                     StrTestingTask.version_num.like(f"{task_condition}"),
-    #                     StrTestingTaskDetails.task_details_title.like(f"{task_condition}")
-    #                 )
-    #             )
-    #         query = query.order_by(desc(StrTestingTask.created_at)).offset(
-    #             (current_page - 1) * current_count).limit(
-    #             current_count)
-    #         result = await session.execute(query)
-    #         res_data = result.mappings().all()
-    #     return res_data
+    def add(self, *records):
+        self.session.add_all(records)
 
     @staticmethod
-    async def get_tasks_count(task_label_name:str, task_condition:str) -> dict:
-        async with (async_session() as session):
-            query = select(
-                func.count(StrTestingTask.task_key)
-            )
-            if task_label_name != '全部':
-                query = query.where(StrTestingTask.is_complete == task_label_name)
-            if not is_empty(task_condition):
-                query = query.where(
-                    or_(
-                        StrTestingTask.task_name.like(f"{task_condition}")
-                    )
-                )
-            result = await session.execute(query)
-            res_data = result.one()
-        return res_data
-
-
-    @staticmethod
-    async def get_kanban_columns_tasks(k_switch:bool, task_key:str, board_key:str, condition:str, current_user_key:str) -> dict:
-        async with (async_session() as session):
-            join_conditions = [StrKanbanColumns.board_key == StrTestingTaskDetails.board_key,
-                    StrKanbanColumns.column_key == StrTestingTaskDetails.column_key,
-                    StrTestingTaskDetails.task_key == task_key,]
-            if k_switch:
-                join_conditions.append(
-                    StrTestingTaskDetails.assignee_key == current_user_key
-                )
-            if not is_empty(condition):
-                join_conditions.append(
-                    StrTestingTaskDetails.task_details_title.like(f'%{condition}%')
-                )
-            query = select(StrKanbanColumns.board_key, StrKanbanColumns.column_key, StrKanbanColumns.column_name,
-                            StrKanbanColumns.sort_order,StrKanbanColumns.column_status,StrKanbanColumns.time_ratio,
-                            StrTestingTaskDetails.task_key,StrTestingTaskDetails.task_details_key,StrTestingTaskDetails.task_details_title,
-                           StrTestingTaskDetails.correlation_num,StrTestingTaskDetails.description,StrTestingTaskDetails.priority,
-                           StrTestingTaskDetails.assignee_key,StrTestingTaskDetails.expect_day,
-                           StrTestingTaskDetails.is_complete,StrTestingTaskDetails.acceptance_status,
-                           StrTaskColumnLog.entered_at.label('column_entered_at')
-                               ).join(StrTestingTaskDetails, and_(
-                    *join_conditions
-                ), isouter=True).join(StrTaskColumnLog, and_(
-                    StrTaskColumnLog.task_details_key == StrTestingTaskDetails.task_details_key,
-                    StrTaskColumnLog.left_at == None,
-                ), isouter=True).where(
-                            StrKanbanColumns.board_key == board_key
-                ).order_by(StrKanbanColumns.sort_order, StrTestingTaskDetails.assignee_key)
-
-            result = await session.execute(query)
-            res_data = result.mappings().all()
-        return res_data
-
-
-    @staticmethod
-    async def edit_kanban_tasks(task_key: str, task_details_key: str, column_key: str, column_status: str) -> str:
-        """
-        要改变业务所处的列和任务的状态
-        :param task_key:
-        :param task_details_key:
-        :param column_key:
-        :param column_status:
-        :return:
-        """
-        try:
-            async with (async_session() as session):
-                e_sql = update(StrTestingTaskDetails).where(
-                    StrTestingTaskDetails.task_key == task_key,
-                    StrTestingTaskDetails.task_details_key == task_details_key,
-                ).values(
-                    column_key = column_key,
-                    is_complete = column_status,
-                )
-                await session.execute(e_sql)
-
-                col_name = ''
-                col_q = select(StrKanbanColumns.column_name).where(StrKanbanColumns.column_key == column_key)
-                col_r = await session.execute(col_q)
-                col_name = col_r.scalar_one_or_none() or ''
-
-                up_sql = update(StrTaskColumnLog).where(
-                    StrTaskColumnLog.task_details_key == task_details_key,
-                    StrTaskColumnLog.left_at == None,
-                ).values(left_at=datetime.now())
-                await session.execute(up_sql)
-
-                new_log = StrTaskColumnLog(
-                    task_details_key=task_details_key,
-                    column_key=column_key,
-                    column_name=col_name,
-                    entered_at=datetime.now(),
-                )
-                session.add(new_log)
-
-                await session.commit()
-                return "success"
-        except Exception as e:
-            return "fail"
-
-    @staticmethod
-    async def update_acceptance_status(task_key: str, task_details_key: str, acceptance_status: str) -> str:
-        """
-        更新任务验收状态
-        :param task_key:
-        :param task_details_key:
-        :param acceptance_status: 通过 / 空字符串
-        :return:
-        """
-        try:
-            async with (async_session() as session):
-                e_sql = update(StrTestingTaskDetails).where(
-                    StrTestingTaskDetails.task_key == task_key,
-                    StrTestingTaskDetails.task_details_key == task_details_key,
-                ).values(
-                    acceptance_status = acceptance_status,
-                )
-                await session.execute(e_sql)
-                await session.commit()
-                return "success"
-        except Exception as e:
-            return "fail"
-
-    @staticmethod
-    async def get_tasks_details_status(task_key: str) -> dict:
-        """
-        获取子任务的状态
-        :param task_key: 大任务的key
-        :return:
-        """
-        async with (async_session() as session):
-            query = select(StrTestingTaskDetails.is_complete).where(StrTestingTaskDetails.task_key == task_key).group_by(StrTestingTaskDetails.is_complete)
-            result = await session.execute(query)
-            res_data = result.mappings().all()
-        return res_data
-
-
-    @staticmethod
-    async def edit_tasks(task_key: str, status: str) -> str:
-        """
-        要改变业务所处的列和任务的状态
-        :param task_key:
-        :param status:
-        :return:
-        """
-        try:
-            async with (async_session() as session):
-                e_sql = update(StrTestingTask).where(
-                    StrTestingTask.task_key == task_key
-                ).values(
-                    is_complete=status
-                )
-                await session.execute(e_sql)
-                await session.commit()
-                return "success"
-        except Exception as e:
-            return "fail"
-
-    @staticmethod
-    async def get_task_column_logs(task_details_key: str) -> list:
-        """
-        查询某子任务的列流转历史，按进入时间升序
-        JOIN str_kanban_columns 取 time_ratio，用于超时判定
-        JOIN str_testing_task_details 取 expect_day
-        """
+    async def has_menu(user_key: str) -> bool:
+        query = (
+            select(StrSysMenu.menu_key)
+            .join(StrSysRoleMenu, StrSysRoleMenu.menu_key == StrSysMenu.menu_key)
+            .join(StrSysRole, StrSysRole.role_key == StrSysRoleMenu.role_key)
+            .join(StrSysUserRole, StrSysUserRole.role_key == StrSysRole.role_key)
+            .join(User, User.user_key == StrSysUserRole.user_key)
+            .where(User.user_key == user_key, User.status == 1, StrSysRole.is_delete == 0,
+                   StrSysMenu.menu_router_name == "demandcenter").limit(1)
+        )
         async with async_session() as session:
-            query = select(
-                StrTaskColumnLog.id,
-                StrTaskColumnLog.column_key,
-                StrTaskColumnLog.column_name,
-                StrTaskColumnLog.entered_at,
-                StrTaskColumnLog.left_at,
-                StrKanbanColumns.time_ratio,
-                StrTestingTaskDetails.expect_day,
-            ).outerjoin(
-                StrKanbanColumns, StrKanbanColumns.column_key == StrTaskColumnLog.column_key
-            ).outerjoin(
-                StrTestingTaskDetails, StrTestingTaskDetails.task_details_key == StrTaskColumnLog.task_details_key
-            ).where(
-                StrTaskColumnLog.task_details_key == task_details_key
-            ).order_by(StrTaskColumnLog.entered_at)
-            result = await session.execute(query)
-            return result.all()
+            return (await session.execute(query)).first() is not None
+
+    async def options(self):
+        # 多角色用户只列一次，测试人员优先，组内按账号创建时间排序。
+        tester = (
+            select(StrSysUserRole.user_key)
+            .join(StrSysRole, StrSysRole.role_key == StrSysUserRole.role_key)
+            .where(StrSysUserRole.user_key == User.user_key, StrSysRole.is_delete == 0,
+                   StrSysRole.role_name == "测试").exists()
+        )
+        users = (select(User.user_key, User.nickname, User.username)
+                 .where(User.status == 1).order_by(tester.desc(), User.created_at, User.id))
+        channels = select(Message.mes_key, Message.mes_name).where(
+            Message.is_enable == 1, Message.is_delete == 0
+        ).order_by(Message.mes_name)
+        return {
+            "users": (await self.session.execute(users)).mappings().all(),
+            "channels": (await self.session.execute(channels)).mappings().all(),
+        }
+
+    async def active_users(self, keys):
+        query = select(User.user_key).where(User.user_key.in_(keys), User.status == 1)
+        return set((await self.session.execute(query)).scalars())
+
+    async def enabled_channel_url(self, key):
+        query = select(Message.mes_url).where(
+            Message.mes_key == key, Message.is_delete == 0, Message.is_enable == 1
+        )
+        return (await self.session.execute(query)).scalar_one_or_none()
+
+    async def has_tasks(self, version_key):
+        query = select(Task.id).where(Task.version_key == version_key, Task.is_delete == 0).limit(1)
+        return (await self.session.execute(query)).first() is not None
+
+    async def page(self, query, params):
+        count = select(func.count()).select_from(query.order_by(None).subquery())
+        total = (await self.session.execute(count)).scalar_one()
+        query = query.offset((params.current_page - 1) * params.current_count).limit(params.current_count)
+        return total, (await self.session.execute(query)).mappings().all()
+
+    async def products(self, params):
+        query = select(Product.product_key, Product.product_name, Product.description).where(Product.is_delete == 0)
+        if params.keyword:
+            query = query.where(Product.product_name.contains(params.keyword, autoescape=True))
+        total, products = await self.page(query.order_by(Product.id.desc()), params)
+        return {"total_count": total, "products": products}
+
+    async def lock_product(self, key):
+        query = select(Product).where(Product.product_key == key, Product.is_delete == 0).with_for_update()
+        return (await self.session.execute(query)).scalar_one_or_none()
+
+    async def product_name_taken(self, name, exclude=None):
+        query = select(Product.id).where(Product.product_name == name, Product.is_delete == 0)
+        if exclude:
+            query = query.where(Product.product_key != exclude)
+        return (await self.session.execute(query.limit(1).with_for_update())).first() is not None
+
+    async def has_versions(self, product_key):
+        query = select(Version.id).where(Version.product_key == product_key, Version.is_delete == 0)
+        return (await self.session.execute(query.limit(1))).first() is not None
+
+    async def version_num_taken(self, product_key, number, exclude=None):
+        query = select(Version.id).where(
+            Version.product_key == product_key, Version.version_num == number, Version.is_delete == 0
+        )
+        if exclude:
+            query = query.where(Version.version_key != exclude)
+        return (await self.session.execute(query.limit(1))).first() is not None
+
+    async def versions(self, params):
+        query = (
+            select(Version.version_key, Version.version_num, Version.version_name, Version.release_date,
+                   Version.product_key, Product.product_name, Version.creator_key, Version.board_key,
+                   Version.is_archived, Version.message_key, Version.dispatch_content)
+            .join(Product, Product.product_key == Version.product_key)
+            .where(Product.is_delete == 0, Version.is_delete == 0, Version.is_archived == params.is_archived)
+        )
+        if params.product_key:
+            query = query.where(Version.product_key == params.product_key)
+        if params.version_key:
+            query = query.where(Version.version_key == params.version_key)
+        if params.keyword:
+            query = query.where(or_(
+                Version.version_name.contains(params.keyword, autoescape=True),
+                Version.version_num.contains(params.keyword, autoescape=True),
+                Product.product_name.contains(params.keyword, autoescape=True),
+            ))
+        total, versions = await self.page(query.order_by(Version.id.desc()), params)
+        counts = {}
+        if versions:
+            stats = select(Task.version_key, func.count(Task.id), func.count(Task.completed_at)).where(
+                Task.is_delete == 0, Task.version_key.in_([r.version_key for r in versions])
+            ).group_by(Task.version_key)
+            counts = {k: (n, done) for k, n, done in (await self.session.execute(stats)).all()}
+        data = []
+        for row in versions:
+            count, done = counts.get(row.version_key, (0, 0))
+            data.append(dict(row, task_count=count, completed_count=done))
+        return {"total_count": total, "versions": data}
+
+    async def version(self, key, *, lock=False):
+        query = select(Version).where(Version.version_key == key, Version.is_delete == 0)
+        if lock:
+            query = query.with_for_update()
+        return (await self.session.execute(query)).scalar_one_or_none()
+
+    async def templates(self, params):
+        query = select(Board).where(Board.is_template == 1, Board.is_delete == 0)
+        if params.keyword:
+            query = query.where(Board.board_name.contains(params.keyword, autoescape=True))
+        total, rows = await self.page(query.order_by(Board.id.desc()), params)
+        return total, [r[Board] for r in rows]
+
+    async def board(self, key, *, template, lock=False):
+        query = select(Board).where(Board.board_key == key, Board.is_template == template, Board.is_delete == 0)
+        if lock:
+            query = query.with_for_update()
+        return (await self.session.execute(query)).scalar_one_or_none()
+
+    async def columns(self, board_keys, *, lock=False):
+        if not board_keys:
+            return []
+        query = select(Column).where(Column.board_key.in_(board_keys)).order_by(Column.board_key, Column.sort_order)
+        if lock:
+            query = query.with_for_update()
+        return (await self.session.execute(query)).scalars().all()
+
+    async def replace_rounds(self, board_key, rounds):
+        # 仅替换模板的测试轮次，保留待测试和待验收两列。
+        await self.session.execute(delete(Column).where(
+            Column.board_key == board_key, Column.column_type == "testing"
+        ))
+        await self.session.execute(update(Column).where(
+            Column.board_key == board_key, Column.column_type == "acceptance"
+        ).values(sort_order=len(rounds) + 2))
+        self.add(*rounds)
+
+    async def tasks(self, params):
+        query = (
+            select(Task.task_key, Task.version_key, Task.title, Task.correlation_num, Task.description,
+                   Task.priority, Task.assignee_key, User.nickname.label("assignee_name"),
+                   Task.sort_order, Task.column_key, Column.column_name, Column.column_type,
+                   Task.estimate_minutes, Task.started_at, Task.completed_at, Task.acceptance_status)
+            .outerjoin(User, User.user_key == Task.assignee_key)
+            .outerjoin(Column, Column.column_key == Task.column_key)
+            .where(Task.version_key == params.version_key, Task.is_delete == 0)
+        )
+        if params.assignee_key:
+            query = query.where(Task.assignee_key == params.assignee_key)
+        if params.column_key:
+            query = query.where(Task.column_key == params.column_key)
+        if params.keyword:
+            query = query.where(or_(
+                Task.title.contains(params.keyword, autoescape=True),
+                Task.correlation_num.contains(params.keyword, autoescape=True),
+                User.nickname.contains(params.keyword, autoescape=True),
+            ))
+        total, tasks = await self.page(query.order_by(Task.sort_order, Task.id), params)
+        return {"total_count": total, "tasks": tasks}
+
+    async def lock_task(self, version_key, task_key):
+        query = select(Task).where(
+            Task.version_key == version_key, Task.task_key == task_key, Task.is_delete == 0
+        ).with_for_update()
+        return (await self.session.execute(query)).scalar_one_or_none()
+
+    async def overtime_versions(self):
+        query = (select(Version.version_key, Product.product_name)
+                 .join(Product, Product.product_key == Version.product_key)
+                 .join(Board, Board.board_key == Version.board_key)
+                 .where(Product.is_delete == 0, Version.is_delete == 0, Version.is_archived == 0,
+                        Board.is_delete == 0, Board.is_template == 0, Board.overtime_notify == 1,
+                        select(Task.id).where(Task.version_key == Version.version_key,
+                                              Task.is_delete == 0, Task.started_at.is_not(None),
+                                              Task.completed_at.is_(None)).exists()))
+        return (await self.session.execute(query)).all()
+
+    async def overtime_tasks(self, version):
+        query = (select(Task, func.coalesce(func.nullif(User.nickname, ""), User.username))
+                 .join(Column, Column.column_key == Task.column_key)
+                 .outerjoin(User, User.user_key == Task.assignee_key)
+                 .where(Task.version_key == version.version_key, Task.is_delete == 0,
+                        Task.started_at.is_not(None), Task.completed_at.is_(None),
+                        Task.estimate_minutes > 0, Task.acceptance_status == "pending",
+                        Column.board_key == version.board_key, Column.column_type == "testing"))
+        return (await self.session.execute(query)).all()
+
+    async def existing_overtime_keys(self, task_keys):
+        # 已处理、已删除的待办也参与去重。
+        query = select(Todo.notice_key).where(Todo.biz_type == "testing_task",
+                                              Todo.biz_key.in_(task_keys), Todo.todo_type == "testing_overtime")
+        return set((await self.session.execute(query)).scalars())
+
+    async def finish_overtime(self, task_keys, at):
+        await self.session.execute(update(Todo).where(
+            Todo.biz_type == "testing_task", Todo.biz_key.in_(task_keys),
+            Todo.todo_type == "testing_overtime", Todo.todo_status == "pending",
+            Todo.is_delete == 0
+        ).values(todo_status="completed", is_read=1, updated_at=at)
+            .execution_options(synchronize_session=False))
+
+    async def pending_acceptance_keys(self, version):
+        query = (select(Task.task_key).join(Column, Column.column_key == Task.column_key)
+                 .where(Task.version_key == version.version_key, Task.is_delete == 0,
+                        Column.board_key == version.board_key, Column.column_type == "acceptance",
+                        Task.acceptance_status == "pending"))
+        return set((await self.session.execute(query)).scalars())
+
+    async def task_history(self, task_keys):
+        query = (select(Log, func.coalesce(func.nullif(User.nickname, ""), User.username, Log.operator_key))
+                 .outerjoin(User, User.user_key == Log.operator_key)
+                 .where(Log.task_key.in_(task_keys), Log.is_cancelled == 0,
+                        Log.log_type.in_(("stage", "pause", "accept", "revoke")))
+                 .order_by(Log.task_key, Log.entered_at, Log.id))
+        return (await self.session.execute(query)).all()
+
+    async def lock_task_segments(self, task_key):
+        query = select(Log).where(
+            Log.task_key == task_key, Log.is_cancelled == 0, Log.log_type.in_(("stage", "pause"))
+        ).order_by(Log.entered_at, Log.id).with_for_update()
+        return (await self.session.execute(query)).scalars().all()
+
+    async def finish_segment(self, segment_id, at, minutes, *, cancelled=False):
+        # 先释放唯一活动槽，再插入新段或重新打开上一段，避免依赖 ORM 的提交顺序。
+        await self.session.execute(update(Log).where(
+            Log.id == segment_id, Log.open_slot == 1
+        ).values(left_at=at, duration_minutes=minutes, is_cancelled=int(cancelled))
+            .execution_options(synchronize_session=False))
+
+    async def close_segments(self, version_key, at: datetime, task_key=None):
+        keys = select(Task.task_key).where(Task.version_key == version_key, Task.is_delete == 0)
+        if task_key:
+            keys = keys.where(Task.task_key == task_key)
+        await self.finish_overtime(keys, at)
+        await self.session.execute(update(Log).where(
+            Log.task_key.in_(keys), Log.open_slot == 1
+        ).values(left_at=at).execution_options(synchronize_session=False))
+
+    async def delete_version_tasks(self, version_key):
+        await self.session.execute(update(Task).where(
+            Task.version_key == version_key, Task.is_delete == 0
+        ).values(is_delete=1))

@@ -25,6 +25,44 @@ from app.utils.zentao_client import ZentaoClient
 
 class ApiReportsService:
     @staticmethod
+    async def get_step_sql_permission(step: dict):
+        """Return the SQL and its page-compatible permission annotation for a precheck step."""
+        request_url = step.get("request_url") or ""
+        if not isinstance(request_url, str) or "precheck" not in request_url:
+            return None, None
+        req_param = step.get("request_param")
+        if isinstance(req_param, str):
+            param_dict = json.loads(req_param)
+        elif isinstance(req_param, dict):
+            param_dict = req_param
+        else:
+            param_dict = {}
+        sql_value = param_dict.get("sql") if isinstance(param_dict, dict) else None
+        if sql_value is None:
+            return None, None
+
+        permission = "未匹配到权限，可能为铺底数据"
+        user_variables = step.get("user_variables")
+        if isinstance(user_variables, str):
+            try:
+                user_variables = json.loads(user_variables)
+            except json.JSONDecodeError:
+                user_variables = {}
+        if not isinstance(user_variables, dict):
+            user_variables = {}
+        username = user_variables.get("exec_username")
+        dbtype = user_variables.get("dbtype")
+        if (isinstance(sql_value, str) and sql_value
+                and isinstance(username, str) and username.strip()
+                and dbtype is not None and str(dbtype).strip()):
+            matched = await ApiReportsDao.get_sql_permission(
+                username=username.strip(), dbtype=str(dbtype).strip(), sql_value=sql_value
+            )
+            if matched:
+                permission = matched
+        return sql_value, permission
+
+    @staticmethod
     def _format_duration(duration_seconds: int) -> str:
         duration_seconds = max(0, int(duration_seconds))
         hours, remainder = divmod(duration_seconds, 3600)
@@ -256,43 +294,10 @@ class ApiReportsService:
                     step["step_id"] = str(step["step_id"])  # 转成字符串
                 if "user_variables" in step and isinstance(step["user_variables"], dict):
                     step["user_variables"] = json.dumps(step["user_variables"], ensure_ascii=False)
-                request_url = step.get("request_url") or ""
-                if isinstance(request_url, str) and "precheck" in request_url:
-                    req_param = step.get("request_param")
-                    if isinstance(req_param, str):
-                        param_dict = json.loads(req_param)
-                    elif isinstance(req_param, dict):
-                        param_dict = req_param
-                    else:
-                        param_dict = {}
-                    sql_value = param_dict.get("sql") if isinstance(param_dict, dict) else None
-                    if sql_value is not None:
-                        case_info["sql"] = sql_value
-                        case_info["sql_permission"] = "未匹配到权限，可能为铺底数据"
-
-                        user_variables = step.get("user_variables")
-                        if isinstance(user_variables, str):
-                            try:
-                                user_variables = json.loads(user_variables)
-                            except json.JSONDecodeError:
-                                user_variables = {}
-                        if not isinstance(user_variables, dict):
-                            user_variables = {}
-
-                        username = user_variables.get("exec_username")
-                        dbtype = user_variables.get("dbtype")
-                        if (
-                            isinstance(sql_value, str) and sql_value
-                            and isinstance(username, str) and username.strip()
-                            and dbtype is not None and str(dbtype).strip()
-                        ):
-                            sql_permission = await ApiReportsDao.get_sql_permission(
-                                username=username.strip(),
-                                dbtype=str(dbtype).strip(),
-                                sql_value=sql_value,
-                            )
-                            if sql_permission:
-                                case_info["sql_permission"] = sql_permission
+                sql_value, sql_permission = await ApiReportsService.get_step_sql_permission(step)
+                if sql_value is not None:
+                    case_info["sql"] = sql_value
+                    case_info["sql_permission"] = sql_permission
             case_info["child_item"] = grouped_steps.get(ck, [])
             result_list.append(case_info)
         return {"total_count": total_count, "cases": result_list}

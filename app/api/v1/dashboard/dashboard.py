@@ -19,6 +19,7 @@ from app.schemas.systems.manage import (
     DelMemoRequest,
     IfaceAutomationStatisticsResponse,
     TodoNoticeListResponse,
+    ReadOvertimeRequest,
     CompleteTodoNoticeRequest,
     CompleteTodoNoticeResponse,
 )
@@ -51,6 +52,12 @@ async def get_memo(current_page:int = 1, current_count:int = 30, current_user_ke
 async def get_todo_notice(current_page:int = 1, current_count:int = 30, current_user_key: str = Depends(get_current_user)):
     notices = await DashboardService.get_todo_notices(current_user_key, current_page, current_count)
     return ApiResponse(data=notices) # type: ignore
+
+
+@router.post("/mark_overtime_read", response_model=ApiResponse, summary="标记本人已展示的测试延期提醒")
+async def mark_overtime_read(obj: ReadOvertimeRequest, current_user_key: str = Depends(get_current_user)):
+    await DashboardService.mark_overtime_read(current_user_key, obj.notice_keys)
+    return ApiResponse.success()
 
 
 @router.get("/get_iface_automation_statistics", response_model=ApiResponse[IfaceAutomationStatisticsResponse])

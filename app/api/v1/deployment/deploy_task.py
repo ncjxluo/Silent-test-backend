@@ -23,7 +23,7 @@ async def exec_deploy_task(obj:DeployStrategyRequest, current_user_key: str = De
     deploy_tool_internal_path = 'operations/middlewares/'
     task_res = await DeployTaskService.create_deploy_task(obj.strategy_key, obj.strategy_name, obj.process_mode, obj.app_product_line,
                                                 obj.virtual_key, obj.virtual_name, obj.app_config, obj.deployment_path,
-                                                json.loads(obj.deployment_config_content), json.loads(obj.message_config), deploy_tool_internal_path,current_user_key, obj.deploy_cmd, obj.disable_wechat_notify)
+                                                json.loads(obj.deployment_config_content), json.loads(obj.message_config), deploy_tool_internal_path,current_user_key, obj.deploy_cmd, obj.disable_wechat_notify, obj.is_restart)
     return ApiResponse(data=task_res) # type: ignore
 
 

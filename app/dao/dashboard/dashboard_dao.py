@@ -81,6 +81,7 @@ class DashboardDao:
                     StrTodoNotice.todo_title,
                     StrTodoNotice.todo_content,
                     StrTodoNotice.todo_status,
+                    StrTodoNotice.is_read,
                     StrTodoNotice.biz_type,
                     StrTodoNotice.biz_key,
                     StrTodoNotice.project_key,
@@ -95,7 +96,7 @@ class DashboardDao:
                         StrTodoNotice.todo_status != "completed",
                     )
                 ).order_by(
-                    desc(StrTodoNotice.created_at)
+                    desc(StrTodoNotice.created_at), desc(StrTodoNotice.notice_key)
                 ).offset(
                     (current_page - 1) * current_count
                 ).limit(current_count)
@@ -111,6 +112,26 @@ class DashboardDao:
                 row["action_payload"] = {}
             parsed_notice_list.append(row)
         return parsed_notice_list
+
+    @staticmethod
+    async def unread_overtime(user_key: str):
+        # 弹窗按用户汇总，不能受工作台当前页限制。
+        async with async_session() as session:
+            result = await session.execute(select(StrTodoNotice.notice_key, StrTodoNotice.todo_title).where(
+                StrTodoNotice.receiver_user_key == user_key, StrTodoNotice.todo_type == "testing_overtime",
+                StrTodoNotice.todo_status == "pending", StrTodoNotice.is_read == 0, StrTodoNotice.is_delete == 0,
+            ).order_by(desc(StrTodoNotice.created_at), desc(StrTodoNotice.notice_key)))
+            return result.mappings().all()
+
+    @staticmethod
+    async def mark_overtime_read(user_key: str, notice_keys: list[str]):
+        async with async_session() as session:
+            await session.execute(update(StrTodoNotice).where(
+                StrTodoNotice.receiver_user_key == user_key, StrTodoNotice.todo_type == "testing_overtime",
+                StrTodoNotice.todo_status == "pending", StrTodoNotice.is_read == 0, StrTodoNotice.is_delete == 0,
+                StrTodoNotice.notice_key.in_(notice_keys),
+            ).values(is_read=1, updated_at=datetime.now()))
+            await session.commit()
 
     @staticmethod
     async def get_todo_notice_count(user_key: str):

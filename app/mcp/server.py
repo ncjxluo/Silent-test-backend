@@ -10,11 +10,12 @@ from fastmcp import FastMCP
 from fastapi import FastAPI
 from datetime import datetime
 from collections.abc import Mapping
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
 from app.dao.ifaceauto.api_reports import ApiReportsDao
 from app.services.ifaceauto.api_analysis_service import ApiAnalysisService
 from app.services.ifaceauto.api_case_ai_service import ApiCaseAiService
+from app.services.ifaceauto.api_reports import ApiReportsService
 from app.services.systems.agent_token_service import AgentTokenService
 from app.services.test_resource.funct_case_agent_service import FunctCaseAgentService
 
@@ -50,7 +51,7 @@ def _case_summary(case_key: str, case_map: dict[str, dict]) -> dict:
         "suite_key": case_info.get("suite_key"),
         "plan_key": case_info.get("plan_key"),
         "case_key": case_key,
-        "case_status": "fail",
+        "case_status": {0: "success", 1: "fail"}.get(case_info.get("raw_case_status")),
         "remarks": case_info.get("remarks"),
         "created_at": case_info.get("created_at"),
         "updated_at": case_info.get("updated_at"),
@@ -247,8 +248,9 @@ async def api_report_list_failed_cases(
     path: Optional[str] = None,
     fuzzy_search: Optional[str] = None,
     case_key: Optional[str] = None,
+    status: Literal["failed", "success", "all"] = "failed",
 ):
-    """分页查询失败 case 列表。只返回概要，不返回步骤详情，避免一次性数据过大。"""
+    """分页查询 case 概要；status 可选 failed、success、all，默认 failed。不返回步骤详情。"""
     page = max(1, current_page)
     size = max(1, min(current_count, 100))
     case_keys, total_count = await ApiReportsDao.get_paginated_case_keys(
@@ -258,7 +260,7 @@ async def api_report_list_failed_cases(
         size,
         path=path,
         fuzzy_search=fuzzy_search,
-        case_status="1",
+        case_status={"failed": "1", "success": "0", "all": None}[status],
         case_key=case_key,
     )
     case_map = await ApiReportsDao.get_case_datas(suite_key, plan_key, case_keys)
@@ -272,11 +274,17 @@ async def api_report_list_failed_cases(
 
 @mcp.tool()
 async def api_report_get_case_steps(suite_key: str, plan_key: str, case_key: str):
-    """查询单个 case 的完整执行步骤，包含请求、响应、断言和变量信息。"""
+    """查询单个 case 的执行步骤及 SQL 权限标注，包含请求、响应、断言和变量信息。"""
     steps = await _get_case_steps(suite_key, plan_key, case_key)
     case_map = await ApiReportsDao.get_case_datas(suite_key, plan_key, [case_key])
+    case = _case_summary(case_key, case_map)
+    for step in steps:
+        sql_value, sql_permission = await ApiReportsService.get_step_sql_permission(step)
+        if sql_value is not None:
+            case["sql"] = sql_value
+            case["sql_permission"] = sql_permission
     return {
-        "case": _case_summary(case_key, case_map),
+        "case": case,
         "steps": _jsonable(steps),
     }
 

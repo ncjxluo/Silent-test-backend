@@ -11,7 +11,7 @@ from app.api.v1.ifaceauto import api_reports, api_manager, api_testcase, api_sca
 from app.api.v1.agent import agent
 from app.api.v1.systems import users,depts,roles,menus,sys,llm,zentaosuers
 from app.api.v1.message_center import message_channel
-from app.api.v1.host_management import server_setting, web_sockets, remote_file
+from app.api.v1.host_management import server_setting, web_sockets, remote_file, host_maintain
 from app.api.v1.deployment import app_config,deploy_strategy,deploy_task
 from app.api.v1.test_resource import task_center, funct_testcase
 from app.api.v1.ai import ai_chat
@@ -41,6 +41,7 @@ api_router.include_router(sys.router, prefix="/systems", tags=["systems"])
 api_router.include_router(zentaosuers.router, prefix="/systems", tags=["systems"])
 api_router.include_router(message_channel.router, prefix="/message_center", tags=["message_center"])
 api_router.include_router(server_setting.router, prefix="/server_setting", tags=["server_setting"])
+api_router.include_router(host_maintain.router, prefix="/host_maintain", tags=["host_maintain"])
 api_router.include_router(remote_file.router, prefix="/remote_file", tags=["remote_file"])
 api_router.include_router(web_sockets.router, prefix="/ws", tags=["ws"])
 api_router.include_router(app_config.router, prefix="/app_config", tags=["app_config"])

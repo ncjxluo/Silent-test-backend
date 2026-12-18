@@ -45,7 +45,12 @@ class DashboardService:
     async def get_todo_notices(user_key: str, current_page: int, current_count: int) -> dict:
         notice_list = await DashboardDao.get_todo_notices(user_key, current_page, current_count)
         total_count = await DashboardDao.get_todo_notice_count(user_key)
-        return {"total_count": total_count[0], "notice_list": notice_list}
+        alerts = await DashboardDao.unread_overtime(user_key) if total_count[0] else []
+        return {"total_count": total_count[0], "notice_list": notice_list, "overtime_alerts": alerts}
+
+    @staticmethod
+    async def mark_overtime_read(user_key: str, notice_keys: list[str]):
+        await DashboardDao.mark_overtime_read(user_key, notice_keys)
 
     @staticmethod
     async def complete_todo_notice(user_key: str, notice_key: str) -> dict:

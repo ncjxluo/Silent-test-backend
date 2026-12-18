@@ -14,15 +14,15 @@
       "port": "5173"
     },
     "db": {
-      "host": "192.168.220.200",
-      "port": 3306,
+      "host": "60.27.45.25",
+      "port": 13306,
       "user": "admin",
       "password": "whdata123",
       "schema": "str_test_lwc"
     },
     "es": {
-      "host": "192.168.220.200",
-      "port": 9200,
+      "host": "60.27.45.25",
+      "port": 19200,
       "user": "elastic",
       "password": "whdata123"
     },

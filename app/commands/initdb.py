@@ -30,6 +30,28 @@ from app.models.str_api_record_request import StrApiRecordRequest
 from app.models.str_api_doc_param_record import StrApiDocParamRecord
 from app.models.str_agent_token import StrAgentToken
 from app.models.str_ai_case_session import StrAiCaseSession
+from app.models.str_funct_project import StrFunctProject
+from app.models.str_funct_branch import StrFunctBranch
+from app.models.str_funct_folder import StrFunctFolder
+from app.models.str_funct_case import StrFunctCase
+from app.models.str_funct_case_set import StrFunctCaseSet
+from app.models.str_funct_case_version import StrFunctCaseVersion
+from app.models.str_funct_case_set_version import StrFunctCaseSetVersion
+from app.models.str_funct_case_sync_log import StrFunctCaseSyncLog
+from app.models.str_funct_case_sync_log_detail import StrFunctCaseSyncLogDetail
+from app.models.str_funct_case_cleanup_batch import StrFunctCaseCleanupBatch
+from app.models.str_funct_case_cleanup_item import StrFunctCaseCleanupItem
+from app.models.str_requirement_asset import StrRequirementAsset
+from app.models.str_requirement_attachment import StrRequirementAttachment
+from app.models.str_host_maintain_template import StrHostMaintainTemplate
+from app.models.str_host_maintain_task import StrHostMaintainTask, StrHostMaintainTaskDetail
+from app.models.str_testing_product import StrTestingProduct
+from app.models.str_testing_version import StrTestingVersion
+from app.models.str_testing_task import StrTestingTask
+from app.models.str_testing_board import StrTestingBoard
+from app.models.str_testing_column import StrTestingColumn
+from app.models.str_testing_task_log import StrTestingTaskLog
+from app.models.str_testing_notification import StrTestingNotification
 
 async def init_db():
     """

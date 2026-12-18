@@ -21,6 +21,7 @@ class DeployStrategyRequest(BaseModel):
     message_config: str
     deploy_cmd: str
     disable_wechat_notify: bool = False
+    is_restart: bool = False
 
 class DeployLogItem(BaseModel):
 

@@ -12,6 +12,7 @@ from app.schemas.base import ApiResponse
 from app.schemas.test_resource.funct_testcase_schema import (AddFunctCaseProjectRequest, AddFunctCaseBranchRequest, AddFunctCaseBranchResponse, FunctCaseProjectResponse, EditFunctCaseProjectRequest,
                                                              DelFunctCaseProjectRequest, FunctCaseBranchResponse, AddFunctCaseFolderRequest, FunctCaseFoldersResponse,
                                                              FunctCaseResponse, ZentaoProductsResponse,ZentaoStoriesResponse,AddFunctCaseRequest,DelFunctCaseRequest,
+                                                             ChangeCaseValidityRequest,
                                                              EditFunctCaseRequest, SyncExecutionStatusRequest, FunctCaseSyncLogResponse,
                                                              PreviewCleanupDeprecatedZentaoCasesRequest, ExecuteCleanupDeprecatedZentaoCasesRequest)
 from typing import List
@@ -122,6 +123,15 @@ async def add_funct_cases(obj:AddFunctCaseRequest, current_user_key: str = Depen
             funct_cases_list.append(case_dict)
     res = await FunctCaseService.add_funct_case(funct_cases_list, current_user_key)
     return ApiResponse(data=res) # type: ignore
+
+@router.post("/change_case_validity", response_model=ApiResponse)
+@log_operation(module="功能用例", operation="编辑", content="变更用例有效性")
+async def change_case_validity(obj: ChangeCaseValidityRequest, current_user_key: str = Depends(get_current_user)):
+    result = await FunctCaseService.change_case_validity(obj, current_user_key)
+    if not result["changed_count"]:
+        return ApiResponse.fail(message=result["failures"][0]["reason"], data=result)
+    return ApiResponse.success(data=result)
+
 
 @router.post("/del_funct_case",response_model=ApiResponse)
 async def del_funct_case(obj:DelFunctCaseRequest, current_user_key: str = Depends(get_current_user)):

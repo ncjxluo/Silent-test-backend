@@ -54,7 +54,7 @@ class StrFunctCase(SQLModel, table=True):
         max_length=50,
         default="草稿",
         index=True,
-        description="用例状态: 草稿|定稿|废弃",
+        description="用例状态: 草稿|定稿|失效|废弃",
     )
 
     # 禅道归属。这里保存当前用例关联的产品和需求号。

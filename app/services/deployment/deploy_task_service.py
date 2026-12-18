@@ -176,7 +176,7 @@ class DeployTaskService:
     async def create_deploy_task(strategy_key: str,strategy_name: str,process_mode: str,app_product_line: str,
         virtual_key: str,virtual_name: str,app_config: List,deployment_path: str,deployment_config_content: dict,
         message_config: dict, deploy_tool_internal_path:str, current_user_key:str, deploy_cmd:str,
-        disable_wechat_notify: bool = False) -> dict:
+        disable_wechat_notify: bool = False, is_restart: bool = False) -> dict:
         """
         部署前的准备工作
         :param strategy_key:
@@ -197,7 +197,7 @@ class DeployTaskService:
         try:
             task_id = str(uuid.uuid4())
             deploy_apps = await AppconfigDao.get_deploy_app([ item.get("app_id") for item in app_config])
-            print(f"deploy_apps${deploy_apps}")
+            # print(f"deploy_apps${deploy_apps}")
             message_channel = await MessageDao.get_message(message_config.get("message_key"))
             vm = await ServerSettingDao.get_virtual_machine_info([virtual_key])
             # ------------------------------------------------------------------------------------
@@ -205,9 +205,9 @@ class DeployTaskService:
             message_config["is_enable"] = 1 if enabled_message_channel else 0
             message_config["mes_url"] = enabled_message_channel.mes_url if enabled_message_channel else ""
             map1 = {item["app_id"]: item for item in app_config}
-            print(f"map1{map1}")
+            # print(f"map1{map1}")
             map2 = {item1["id"]: item1 for item1 in [item.model_dump() for item in deploy_apps] }
-            print(f"map2{map2}")
+            # print(f"map2{map2}")
             deploy_tasks = []
             for key in map1:
                 merged = {**map1[key], **map2.get(key, {})}
@@ -230,18 +230,19 @@ class DeployTaskService:
                 app_product_line,
                 virtual_name,
                 deploy_cmd,
-                disable_wechat_notify
+                disable_wechat_notify,
+                is_restart
             ))
-            return {"msg": "部署开始", "task_id": task_id}
+            return {"msg": "重启开始" if is_restart else "部署开始", "task_id": task_id}
         except Exception as e:
             print(e)
-            return {"msg": "部署下发失败", "task_id": 0}
+            return {"msg": "重启下发失败" if is_restart else "部署下发失败", "task_id": 0}
 
 
     @staticmethod
     async def exec_deploy_task(task_id:str, process_mode: str, deployment_path: str, deployment_config_content: dict, deploy_tool_internal_path: str,
                                virtual_machine: dict, message_config: dict, apps: list, app_product_line:str, virtual_name:str,
-                               deploy_cmd:str, disable_wechat_notify: bool = False):
+                               deploy_cmd:str, disable_wechat_notify: bool = False, is_restart: bool = False):
         """
         开始部署
         :param task_id: 任务编号
@@ -264,8 +265,13 @@ class DeployTaskService:
                 await StrLogDao.append_deploy_task_log(task_id, "3", "本次执行已临时关闭微信通知", "running")
             if DeployTaskService.can_send_message(message_config, ["部署前", "部署前后"], disable_wechat_notify):
                 await StrLogDao.append_deploy_task_log(task_id, "3", "正在发送部署前通知", "running")
-                send_content = DeployTaskService.build_params_dict(message_config.get("before_content"),apps,app_product_line,virtual_name)
-                print(f"部署前发送的内容（验证）:{send_content}")
+                if is_restart:
+                    send_content = f"产品线：{app_product_line}\n部署机器：{virtual_name}\n{apps[0]['app_nickname']}应用正在重启"
+                else:
+                    send_content = DeployTaskService.build_params_dict(
+                        message_config.get("before_content"), apps, app_product_line, virtual_name
+                    )
+                # print(f"部署前发送的内容（验证）:{send_content}")
                 await send_mes(message_config.get("mes_url"), send_content)
             await StrLogDao.append_deploy_task_log(task_id, "5", "正在连接部署服务器", "running")
             ssh_session = SSHSession(virtual_machine.get("virtual_ip_address"), virtual_machine.get("virtual_ip_port"),
@@ -279,19 +285,24 @@ EOF"""
             await ssh_client.run(cmd)
             if process_mode == '串行':
                 for app in apps:
-                    await DeployTaskService.deploy(task_id, app, deployment_path, deploy_tool_internal_path, ssh_client)
+                    await DeployTaskService.deploy(task_id, app, deployment_path, deploy_tool_internal_path, ssh_client, is_restart)
             else:
                 tasks = [
-                    DeployTaskService.deploy(task_id, app, deployment_path, deploy_tool_internal_path, ssh_client) for app in apps
+                    DeployTaskService.deploy(task_id, app, deployment_path, deploy_tool_internal_path, ssh_client, is_restart) for app in apps
                 ]
                 await asyncio.gather(*tasks)
-            if not is_empty(deploy_cmd):
+            if not is_restart and not is_empty(deploy_cmd):
                 print("最终的命令执行了")
                 await StrLogDao.append_deploy_task_log(task_id, "96", "正在执行部署后命令", "running")
                 await ssh_client.run(f"cd {deployment_path} && {deploy_cmd}")
             if DeployTaskService.can_send_message(message_config, ["部署后", "部署前后"], disable_wechat_notify):
                 await StrLogDao.append_deploy_task_log(task_id, "98", "正在发送部署后通知", "running")
-                send_content = DeployTaskService.build_params_dict(message_config.get("end_content"), apps, app_product_line, virtual_name)
+                if is_restart:
+                    send_content = f"产品线：{app_product_line}\n部署机器：{virtual_name}\n{apps[0]['app_nickname']}应用重启完成"
+                else:
+                    send_content = DeployTaskService.build_params_dict(
+                        message_config.get("end_content"), apps, app_product_line, virtual_name
+                    )
                 print(f"部署后发送的内容（验证）:{send_content}")
                 await send_mes(message_config.get("mes_url"), send_content)
             await StrLogDao.append_deploy_task_log(task_id, "100", "", "complete")
@@ -305,88 +316,95 @@ EOF"""
 
 
     @staticmethod
-    async def deploy(task_id:str, app:dict, deployment_path:str, deploy_tool_internal_path:str, ssh_client):
+    async def deploy(task_id:str, app:dict, deployment_path:str, deploy_tool_internal_path:str, ssh_client, is_restart: bool = False):
         try:
-            await StrLogDao.append_deploy_log(task_id, app.get('app_nickname'), '10', '正在清理历史应用包', "2")
-            # 构建删除原有包的命令
-            rm_cmd = f"rm -rf {os.path.join(deployment_path, deploy_tool_internal_path, app.get('app_deploy_name'), 'package', app.get('app_before_name'))}*{app.get('app_end_name')}"
-            print(f"删除命令{rm_cmd}")
-            await ssh_client.run(rm_cmd)
-            # 构建名字
-            f_name = f"{app.get('app_before_name')}{app.get('version')}{app.get('app_end_name')}"
-            if app.get("app_download_type") == 'ftp':
-                down_path = f"{app.get('app_download_type')}://{app.get('app_download_ip')}:{app.get('app_download_port')}/{os.path.join(app.get('app_download_path'), f_name)}"
-                save_path = f"{os.path.join(deployment_path, deploy_tool_internal_path, app.get('app_deploy_name'), 'package', f_name)}"
-                curl_auth = f"--user {app.get('app_download_uname')}:{app.get('app_download_passwd')}"
-                down_cmd = f"curl -sI --connect-timeout 10 --max-time 30 {curl_auth} {down_path} | grep -i Content-Length | awk '{{print $2}}' | tr -d '\\r'"
-                cmd = f"curl -s --connect-timeout 10 {curl_auth} {down_path} -o {save_path}"
+            if is_restart:
+                await StrLogDao.append_deploy_log(
+                    task_id, app.get('app_nickname'), str(DeployTaskService.DOWNLOAD_PROGRESS_END),
+                    '重启应用，跳过清理和下载应用包', "2"
+                )
             else:
-                down_path = f"{app.get('app_download_type')}://{app.get('app_download_ip')}:{app.get('app_download_port')}{os.path.join(app.get('app_download_path') + app.get('version'), f_name)}"
-                save_path = f"{os.path.join(deployment_path, deploy_tool_internal_path, app.get('app_deploy_name'), 'package', f_name)}"
-                down_cmd = f"curl -sI --connect-timeout 10 --max-time 30 {down_path} | grep -i Content-Length | awk '{{print $2}}' | tr -d '\\r'"
-                cmd = f"curl -s --connect-timeout 10 -o {save_path} {down_path}"
+                await StrLogDao.append_deploy_log(task_id, app.get('app_nickname'), '10', '正在清理历史应用包', "2")
+                # 构建删除原有包的命令
+                rm_cmd = f"rm -rf {os.path.join(deployment_path, deploy_tool_internal_path, app.get('app_deploy_name'), 'package', app.get('app_before_name'))}*{app.get('app_end_name')}"
+                print(f"删除命令{rm_cmd}")
+                await ssh_client.run(rm_cmd)
+                # 构建名字
+                f_name = f"{app.get('app_before_name')}{app.get('version')}{app.get('app_end_name')}"
+                if app.get("app_download_type") == 'ftp':
+                    down_path = f"{app.get('app_download_type')}://{app.get('app_download_ip')}:{app.get('app_download_port')}/{os.path.join(app.get('app_download_path'), f_name)}"
+                    save_path = f"{os.path.join(deployment_path, deploy_tool_internal_path, app.get('app_deploy_name'), 'package', f_name)}"
+                    curl_auth = f"--user {app.get('app_download_uname')}:{app.get('app_download_passwd')}"
+                    down_cmd = f"curl -sI --connect-timeout 10 --max-time 30 {curl_auth} {down_path} | grep -i Content-Length | awk '{{print $2}}' | tr -d '\\r'"
+                    cmd = f"curl -s --connect-timeout 10 {curl_auth} {down_path} -o {save_path}"
+                else:
+                    down_path = f"{app.get('app_download_type')}://{app.get('app_download_ip')}:{app.get('app_download_port')}{os.path.join(app.get('app_download_path') + app.get('version'), f_name)}"
+                    save_path = f"{os.path.join(deployment_path, deploy_tool_internal_path, app.get('app_deploy_name'), 'package', f_name)}"
+                    down_cmd = f"curl -sI --connect-timeout 10 --max-time 30 {down_path} | grep -i Content-Length | awk '{{print $2}}' | tr -d '\\r'"
+                    cmd = f"curl -s --connect-timeout 10 -o {save_path} {down_path}"
+                await StrLogDao.append_deploy_log(task_id, app.get('app_nickname'), '12', '正在获取应用包大小', "2")
+                total_size = 0
+                try:
+                    total_size_result = await DeployTaskService.run_ssh_command(
+                        ssh_client,
+                        down_cmd,
+                        DeployTaskService.PACKAGE_SIZE_TIMEOUT,
+                    )
+                    total_size_stdout = (total_size_result.stdout or "").strip()
+                    total_size = int(total_size_stdout) if total_size_stdout.isdigit() else 0
+                except asyncio.TimeoutError:
+                    await StrLogDao.append_deploy_log(
+                        task_id,
+                        app.get('app_nickname'),
+                        '13',
+                        f'获取{f_name}大小超时，继续下载应用包',
+                        "2",
+                    )
+                except Exception as e:
+                    await StrLogDao.append_deploy_log(
+                        task_id,
+                        app.get('app_nickname'),
+                        '13',
+                        f'获取{f_name}大小失败: {e}，继续下载应用包',
+                        "2",
+                    )
+                if total_size <= 0:
+                    await StrLogDao.append_deploy_log(task_id, app.get('app_nickname'), '15', f'未获取到{f_name}大小，正在下载应用包', "2")
+                else:
+                    await StrLogDao.append_deploy_log(task_id, app.get('app_nickname'), str(DeployTaskService.DOWNLOAD_PROGRESS_START), f'正在下载{f_name}', "2")
+                process = await ssh_client.create_process(cmd)
+                download_wait_task = asyncio.create_task(process.wait())
+                last_progress = -1
+                while not download_wait_task.done():
+                    try:
+                        if total_size > 0:
+                            cmd_current = f"stat -c %s {save_path} 2>/dev/null || echo 0"
+                            current_result = await ssh_client.run(cmd_current, check=False)
+                            current_size = int((current_result.stdout or "0").strip() or 0)
+                            progress = int((current_size / total_size) * 100)
+                            if progress != last_progress and progress <= 100:
+                                overall_progress = DeployTaskService.map_stage_progress(
+                                    DeployTaskService.DOWNLOAD_PROGRESS_START,
+                                    DeployTaskService.DOWNLOAD_PROGRESS_END,
+                                    progress,
+                                )
+                                await StrLogDao.append_deploy_log(task_id, app.get('app_nickname'), overall_progress, '', "0")
+                                last_progress = progress
+                        elif last_progress < 0:
+                            await StrLogDao.append_deploy_log(task_id, app.get('app_nickname'), '30', '', "0")
+                            last_progress = 30
+                    except Exception as e:
+                        print(f"报错了 {e}")
+                    await asyncio.sleep(0.5)
+                await download_wait_task
+                if process.exit_status != 0:
+                    await StrLogDao.append_deploy_log(task_id, app.get('app_nickname'), '100', f'{f_name}下载失败，退出码: {process.exit_status}', "2")
+                    await StrLogDao.append_deploy_log(task_id, app.get('app_nickname'), '', 'silent test run deploy task fail', "1")
+                    return ''
+                await StrLogDao.append_deploy_log(task_id, app.get('app_nickname'), str(DeployTaskService.DOWNLOAD_PROGRESS_END), f'{f_name}下载完成', "2")
+
             # 构建部署命令
             deploy_cmd = f"cd {deployment_path} && {app.get('exec_cmd')}"
-            await StrLogDao.append_deploy_log(task_id, app.get('app_nickname'), '12', '正在获取应用包大小', "2")
-            total_size = 0
-            try:
-                total_size_result = await DeployTaskService.run_ssh_command(
-                    ssh_client,
-                    down_cmd,
-                    DeployTaskService.PACKAGE_SIZE_TIMEOUT,
-                )
-                total_size_stdout = (total_size_result.stdout or "").strip()
-                total_size = int(total_size_stdout) if total_size_stdout.isdigit() else 0
-            except asyncio.TimeoutError:
-                await StrLogDao.append_deploy_log(
-                    task_id,
-                    app.get('app_nickname'),
-                    '13',
-                    f'获取{f_name}大小超时，继续下载应用包',
-                    "2",
-                )
-            except Exception as e:
-                await StrLogDao.append_deploy_log(
-                    task_id,
-                    app.get('app_nickname'),
-                    '13',
-                    f'获取{f_name}大小失败: {e}，继续下载应用包',
-                    "2",
-                )
-            if total_size <= 0:
-                await StrLogDao.append_deploy_log(task_id, app.get('app_nickname'), '15', f'未获取到{f_name}大小，正在下载应用包', "2")
-            else:
-                await StrLogDao.append_deploy_log(task_id, app.get('app_nickname'), str(DeployTaskService.DOWNLOAD_PROGRESS_START), f'正在下载{f_name}', "2")
-            process = await ssh_client.create_process(cmd)
-            download_wait_task = asyncio.create_task(process.wait())
-            last_progress = -1
-            while not download_wait_task.done():
-                try:
-                    if total_size > 0:
-                        cmd_current = f"stat -c %s {save_path} 2>/dev/null || echo 0"
-                        current_result = await ssh_client.run(cmd_current, check=False)
-                        current_size = int((current_result.stdout or "0").strip() or 0)
-                        progress = int((current_size / total_size) * 100)
-                        if progress != last_progress and progress <= 100:
-                            overall_progress = DeployTaskService.map_stage_progress(
-                                DeployTaskService.DOWNLOAD_PROGRESS_START,
-                                DeployTaskService.DOWNLOAD_PROGRESS_END,
-                                progress,
-                            )
-                            await StrLogDao.append_deploy_log(task_id, app.get('app_nickname'), overall_progress, '', "0")
-                            last_progress = progress
-                    elif last_progress < 0:
-                        await StrLogDao.append_deploy_log(task_id, app.get('app_nickname'), '30', '', "0")
-                        last_progress = 30
-                except Exception as e:
-                    print(f"报错了 {e}")
-                await asyncio.sleep(0.5)
-            await download_wait_task
-            if process.exit_status != 0:
-                await StrLogDao.append_deploy_log(task_id, app.get('app_nickname'), '100', f'{f_name}下载失败，退出码: {process.exit_status}', "2")
-                await StrLogDao.append_deploy_log(task_id, app.get('app_nickname'), '', 'silent test run deploy task fail', "1")
-                return ''
-            await StrLogDao.append_deploy_log(task_id, app.get('app_nickname'), str(DeployTaskService.DOWNLOAD_PROGRESS_END), f'{f_name}下载完成', "2")
             # 执行部署命令
             await StrLogDao.append_deploy_log(task_id, app.get('app_nickname'), str(DeployTaskService.DEPLOY_PROGRESS_START), '正在执行部署命令', "2")
             process = await ssh_client.create_process(f"{deploy_cmd}")

@@ -10,6 +10,7 @@ from datetime import datetime
 from app.core.db import async_session
 from sqlmodel import select,delete,update,and_,desc,func,or_,literal
 from typing import List
+from sqlalchemy import case
 from sqlalchemy.orm import aliased
 from app.utils.my_util import is_empty
 from app.models.str_funct_project import StrFunctProject
@@ -143,17 +144,18 @@ class FunctTestCaseDao:
             change_reason: str,
             agent_context_json: str = None,
             source_snapshot_json: str = None,
+            version_no: int = None,
     ):
         version = StrFunctCaseVersion(
             funct_case_key=case.funct_case_key,
             case_set_key=case.case_set_key,
-            version_no=await FunctTestCaseDao._next_version_no(session, case.funct_case_key),
+            version_no=version_no or await FunctTestCaseDao._next_version_no(session, case.funct_case_key),
             version_type=version_type,
             funct_case_name=case.funct_case_name,
             priority=case.funct_case_priority,
             precondition=case.funct_case_precondition,
             steps_json=case.funct_case_step,
-            status="final" if case.funct_case_status == "定稿" else "deprecated" if case.funct_case_status == "废弃" else "draft",
+            status={"定稿": "final", "失效": "invalid", "废弃": "deprecated"}.get(case.funct_case_status, "draft"),
             inherit_status=case.inherit_status,
             zentao_case_id=case.latest_zentao_case_id,
             source_zentao_case_id=case.source_zentao_case_id,
@@ -165,7 +167,8 @@ class FunctTestCaseDao:
             created_by=user_key,
         )
         session.add(version)
-        await session.flush()
+        if version_no is None:
+            await session.flush()
         return version.case_version_key
 
     @staticmethod
@@ -335,17 +338,37 @@ class FunctTestCaseDao:
             return result.mappings().all()
 
     @staticmethod
-    async def get_funct_case_folder(funct_project_key: str, funct_branch_key: str) -> dict:
+    def _folder_query(funct_project_key: str, funct_branch_key: str):
+        return select(StrFunctFolder).where(
+            StrFunctFolder.funct_project_key == funct_project_key,
+            StrFunctFolder.funct_branch_key == funct_branch_key,
+            StrFunctFolder.is_delete == 0,
+        ).order_by(StrFunctFolder.id)
+
+    @staticmethod
+    async def get_funct_case_folder(funct_project_key: str, funct_branch_key: str):
+        query = FunctTestCaseDao._folder_query(funct_project_key, funct_branch_key)
         async with async_session() as session:
-            query = select(StrFunctFolder).where(and_(
-                StrFunctFolder.funct_project_key == funct_project_key,
-                StrFunctFolder.funct_branch_key == funct_branch_key,
-                StrFunctFolder.is_delete == 0
-            )).order_by(
-                StrFunctFolder.id)
             result = await session.execute(query)
-            funct_project = result.scalars().all()
-        return funct_project
+            return result.scalars().all()
+
+    @staticmethod
+    async def get_folders_with_case_counts(funct_project_key: str, funct_branch_key: str):
+        # 仅模块树需要统计。按当前快照计数，包含废弃用例，不读取步骤和历史版本。
+        counts = select(
+            StrFunctCase.funct_folder_key,
+            func.count().label("case_count"),
+        ).where(
+            StrFunctCase.funct_project_key == funct_project_key,
+            StrFunctCase.funct_branch_key == funct_branch_key,
+            StrFunctCase.is_delete == 0,
+        ).group_by(StrFunctCase.funct_folder_key).subquery()
+        query = FunctTestCaseDao._folder_query(funct_project_key, funct_branch_key).add_columns(
+            func.coalesce(counts.c.case_count, 0)
+        ).outerjoin(counts, counts.c.funct_folder_key == StrFunctFolder.funct_folder_key)
+        async with async_session() as session:
+            result = await session.execute(query)
+            return result.all()
 
     @staticmethod
     async def add_funct_case_folder(funct_project_key: str, funct_branch_key: str, funct_folder_key: str, funct_folder_parent_key: str, funct_folder_name: str) -> dict:
@@ -441,6 +464,55 @@ class FunctTestCaseDao:
             }
 
     @staticmethod
+    async def change_case_validity(
+            funct_project_key: str, funct_branch_key: str, targets: dict, *,
+            expected_status: str, target_status: str, version_type: str, reason: str, user_key: str,
+    ) -> dict:
+        failures = []
+        async with async_session() as session:
+            # 同一批按主键顺序加锁，校验列表快照，防止覆盖其他人的编辑。
+            result = await session.execute(select(StrFunctCase).where(
+                StrFunctCase.funct_project_key == funct_project_key,
+                StrFunctCase.funct_branch_key == funct_branch_key,
+                StrFunctCase.funct_case_key.in_(list(targets)),
+                StrFunctCase.is_delete == 0,
+            ).order_by(StrFunctCase.funct_case_key).with_for_update())
+            cases = {item.funct_case_key: item for item in result.scalars().all()}
+            valid = []
+            for key, (folder_key, base_version_key) in targets.items():
+                item = cases.get(key)
+                if not item or item.funct_folder_key != folder_key:
+                    error = "用例不存在或所属模块已变更"
+                elif item.funct_case_status != expected_status:
+                    error = f"当前状态为{item.funct_case_status}，仅支持{expected_status}用例"
+                elif item.current_version_key != base_version_key:
+                    error = "用例版本已变化，请刷新后确认"
+                else:
+                    valid.append(item)
+                    continue
+                failures.append({"funct_case_key": key, "reason": error})
+
+            if valid:
+                # 一次取出这批用例的版本号，和当前快照一起提交。
+                versions = await session.execute(select(
+                    StrFunctCaseVersion.funct_case_key, func.max(StrFunctCaseVersion.version_no)
+                ).where(
+                    StrFunctCaseVersion.funct_case_key.in_([item.funct_case_key for item in valid])
+                ).group_by(StrFunctCaseVersion.funct_case_key))
+                latest = dict(versions.all())
+                now = datetime.now()
+                for item in valid:
+                    item.funct_case_status = target_status
+                    item.updated_by = user_key
+                    item.updated_at = now
+                    item.current_version_key = await FunctTestCaseDao._add_case_version(
+                        session, item, user_key, version_type, reason,
+                        version_no=latest.get(item.funct_case_key, 0) + 1,
+                    )
+                await session.commit()
+        return {"changed_count": len(valid), "failures": failures}
+
+    @staticmethod
     async def del_funct_case(funct_project_key: str, funct_branch_key: str, funct_folder_key: str, funct_case_key: str, user_key: str):
         try:
             async with async_session() as session:
@@ -450,11 +522,13 @@ class FunctTestCaseDao:
                     StrFunctCase.funct_folder_key == funct_folder_key,
                     StrFunctCase.funct_case_key == funct_case_key,
                     StrFunctCase.is_delete == 0,
-                ))
+                )).with_for_update()
                 result = await session.execute(query)
                 case = result.scalars().first()
                 if not case:
                     return {"msg": "删除失败"}
+                if case.funct_case_status == "失效":
+                    return {"msg": "失效用例请先重新启用"}
                 case.funct_case_status = "废弃"
                 case.deprecated_reason = "页面标记废弃"
                 case.deprecated_at = datetime.now()
@@ -483,11 +557,13 @@ class FunctTestCaseDao:
                         StrFunctCase.funct_case_key == funct_case.get("funct_case_key"),
                         StrFunctCase.is_delete == 0,
                     )
-                )
+                ).with_for_update()
                 result = await session.execute(query)
                 case = result.scalars().first()
                 if not case:
                     return {"msg": "编辑失败"}
+                if case.funct_case_status == "失效" or funct_case.get("funct_case_status") == "失效":
+                    return {"msg": "请通过标记失效或重新启用变更用例有效性"}
                 case.funct_case_name = funct_case.get("funct_case_name")
                 case.funct_case_priority = funct_case.get("funct_case_priority")
                 case.funct_case_precondition = funct_case.get("funct_case_precondition")
@@ -564,7 +640,7 @@ class FunctTestCaseDao:
                 StrFunctCase.zentao_sync_status == "已同步",
                 StrFunctCase.latest_zentao_case_id.isnot(None),
                 StrFunctCase.latest_zentao_case_id != "",
-                StrFunctCase.funct_case_status != "废弃",
+                StrFunctCase.funct_case_status.notin_(["失效", "废弃"]),
             )).order_by(StrFunctCase.created_at)
             result = await session.execute(query)
             return result.scalars().all()
@@ -624,7 +700,11 @@ class FunctTestCaseDao:
                 StrFunctCase.funct_folder_key.in_(funct_folder_keys),
                 StrFunctCase.is_delete == 0
             )).order_by(
-                desc(StrFunctCase.created_at))
+                # 分页前依次排正常、失效、废弃用例，同一创建时间按唯一键稳定排序。
+                case({"失效": 1, "废弃": 2}, value=StrFunctCase.funct_case_status, else_=0),
+                desc(StrFunctCase.created_at),
+                StrFunctCase.funct_case_key,
+            )
             query = FunctTestCaseDao._apply_case_filters(
                 query,
                 creator_nickname_col=creator_user.nickname,

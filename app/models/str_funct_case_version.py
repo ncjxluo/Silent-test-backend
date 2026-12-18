@@ -38,7 +38,7 @@ class StrFunctCaseVersion(SQLModel, table=True):
     version_type: str = Field(
         max_length=50,
         index=True,
-        description="版本类型: agent_create|manual_create|manual_edit|agent_edit|finalized|deprecated|copied_baseline",
+        description="版本类型: agent_create|manual_create|manual_edit|agent_edit|finalized|invalidated|reactivated|deprecated|copied_baseline",
     )
 
     # 版本内容快照。
@@ -46,7 +46,7 @@ class StrFunctCaseVersion(SQLModel, table=True):
     priority: int = Field(default=3, description="版本中的优先级")
     precondition: Optional[str] = Field(default="", sa_type=TEXT, description="版本中的前置条件")
     steps_json: str = Field(sa_type=TEXT, description="版本中的禅道desc/expect步骤JSON")
-    status: str = Field(max_length=50, default="draft", index=True, description="版本状态: draft|final|deprecated")
+    status: str = Field(max_length=50, default="draft", index=True, description="版本状态: draft|final|invalid|deprecated")
 
     # 版本当时的继承与禅道同步状态。
     inherit_status: str = Field(max_length=50, default="own", index=True, description="版本当时继承状态: own|inherited")

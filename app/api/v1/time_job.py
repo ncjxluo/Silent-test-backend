@@ -5,9 +5,22 @@
 # @Description : 存放一些定时任务的模块
 
 from app.services.time_job_service import TimeJobServices
+from app.services.test_resource.task_center_services import TaskCenterService
 import asyncio
+import logging
 
 _api_plan_analysis_running = False
+
+
+async def testing_overtime_watchdog():
+    """启动后立即检查，单次失败不影响后续轮询。"""
+    while True:
+        try:
+            await TaskCenterService.check_overtime()
+        except Exception:
+            logging.getLogger(__name__).exception("测试任务延期检查失败")
+        await asyncio.sleep(8 * 60 * 60)
+
 
 async  def api_agent_watchdog():
     """

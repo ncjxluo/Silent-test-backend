@@ -5,9 +5,9 @@
 # @Description : 功能用例模块入参/出参。项目、分支、目录保留原管理契约；用例部分按 Agent + MCP 重写。
 
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class AddFunctCaseProjectRequest(BaseModel):
@@ -69,6 +69,7 @@ class FunctCaseFoldersItem(BaseModel):
     funct_folder_key: str
     funct_folder_parent_key: str
     funct_folder_name: str
+    case_count: int = Field(default=0, ge=0, description="本模块及所有下级模块的用例总数，含废弃")
     children: List["FunctCaseFoldersItem"] = Field(default_factory=list)
 
 
@@ -406,6 +407,29 @@ class AddFunctCaseRequest(BaseModel):
     funct_cases_list: Optional[List[Dict[str, Any]]] = None
     case_set_key: Optional[str] = None
     funct_cases: Optional[List[CreateFunctCaseRequest]] = None
+
+
+class CaseValidityTarget(BaseModel):
+    funct_folder_key: str = Field(min_length=1)
+    funct_case_key: str = Field(min_length=1)
+    base_version_key: Optional[str]
+
+
+class ChangeCaseValidityRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    funct_project_key: str = Field(min_length=1)
+    funct_branch_key: str = Field(min_length=1)
+    action: Literal["invalidate", "reactivate"]
+    items: List[CaseValidityTarget] = Field(min_length=1, max_length=100)
+    reason: str = Field(default="", max_length=200)
+
+    @field_validator("items")
+    @classmethod
+    def distinct_cases(cls, items):
+        if len({item.funct_case_key for item in items}) != len(items):
+            raise ValueError("用例不能重复提交")
+        return items
 
 
 class DelFunctCaseRequest(BaseModel):

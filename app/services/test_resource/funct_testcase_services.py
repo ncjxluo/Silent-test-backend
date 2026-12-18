@@ -10,6 +10,7 @@ from datetime import datetime
 from app.dao.message_center.message_dao import MessageDao
 from app.dao.test_resource.funct_case_sync_log_dao import FunctCaseSyncLogDao
 from app.dao.test_resource.funct_testcase_dao import FunctBranchCreationError, FunctTestCaseDao
+from app.schemas.test_resource.funct_testcase_schema import ChangeCaseValidityRequest
 import uuid
 from app.models.str_funct_case_sync_log import StrFunctCaseSyncLog
 from app.models.str_funct_case_sync_log_detail import StrFunctCaseSyncLogDetail
@@ -97,24 +98,30 @@ class FunctCaseService:
 
     @staticmethod
     async def get_funct_case_folders(funct_project_key: str, funct_branch_key: str) -> dict:
-        data = await FunctTestCaseDao.get_funct_case_folder(funct_project_key, funct_branch_key)
-        tree_data = FunctCaseService.build_tree(data)
-        return {"funct_case_folders": tree_data}
+        rows = await FunctTestCaseDao.get_folders_with_case_counts(funct_project_key, funct_branch_key)
+        return {"funct_case_folders": FunctCaseService.build_tree(rows)}
 
     @staticmethod
-    def build_tree(folder_list, parent_key: str = "0") -> list[dict]:
-        tree = []
-        for folder in folder_list:
-            # 找到当前父级下的所有节点
-            if folder.funct_folder_parent_key == parent_key:
-                # 转成字典
-                node = folder.dict()
-                # 递归找子节点
-                children = FunctCaseService.build_tree(folder_list, folder.funct_folder_key)
-                if children:
-                    node["children"] = children
-                tree.append(node)
-        return sorted(tree, key=lambda x: x["id"])
+    def build_tree(rows) -> list[dict]:
+        # DAO 已按 id 排序。按父节点分组，汇总时每个模块只访问一次。
+        children_by_parent = {}
+        for folder, count in rows:
+            children_by_parent.setdefault(folder.funct_folder_parent_key, []).append({
+                "funct_folder_key": folder.funct_folder_key,
+                "funct_folder_parent_key": folder.funct_folder_parent_key,
+                "funct_folder_name": folder.funct_folder_name,
+                "case_count": count,
+            })
+
+        def build_children(parent_key):
+            nodes = children_by_parent.get(parent_key, [])
+            for node in nodes:
+                children = build_children(node["funct_folder_key"])
+                node["children"] = children
+                node["case_count"] += sum(child["case_count"] for child in children)
+            return nodes
+
+        return build_children("0")
 
     @staticmethod
     def collect_folder_scope(folder_list, root_folder_key: str, include_descendants: bool) -> List[str]:
@@ -184,6 +191,8 @@ class FunctCaseService:
     async def add_funct_case(funct_cases_list: List[dict], user_key: str) -> dict:
         product_cache = {}
         for item in funct_cases_list:
+            if item.get("funct_case_status") == "失效":
+                return {"msg": "仅定稿用例可标记失效"}
             project_key = item.get("funct_project_key")
             if not project_key:
                 return {"msg": "新增失败：缺少功能项目"}
@@ -211,6 +220,21 @@ class FunctCaseService:
         if sync_result:
             res["zentao_sync_result"] = sync_result
         return res
+
+    @staticmethod
+    async def change_case_validity(request: ChangeCaseValidityRequest, user_key: str) -> dict:
+        # 仅变更 STR 用例有效性，不走保存定稿、禅道同步或废弃流程。
+        invalidate = request.action == "invalidate"
+        action = "标记失效" if invalidate else "重新启用"
+        return await FunctTestCaseDao.change_case_validity(
+            request.funct_project_key, request.funct_branch_key,
+            {item.funct_case_key: (item.funct_folder_key, item.base_version_key) for item in request.items},
+            expected_status="定稿" if invalidate else "失效",
+            target_status="失效" if invalidate else "定稿",
+            version_type="invalidated" if invalidate else "reactivated",
+            reason=f"{action}：{request.reason}" if request.reason else action,
+            user_key=user_key,
+        )
 
     @staticmethod
     async def del_funct_case(funct_project_key: str, funct_branch_key: str, funct_folder_key: str, funct_case_key: str, zentao_case_key: str, user_key: str):
@@ -373,7 +397,7 @@ class FunctCaseService:
     async def edit_funct_case(funct_case: dict, user_key: str) -> dict:
         res = await FunctTestCaseDao.edit_funct_case(funct_case, user_key)
         sync_result = None
-        if funct_case.get("funct_case_status") == "定稿" and funct_case.get("funct_case_key"):
+        if res.get("msg") == "编辑成功" and funct_case.get("funct_case_status") == "定稿" and funct_case.get("funct_case_key"):
             sync_result = await FunctCaseService._sync_cases_to_zentao(
                 [funct_case.get("funct_case_key")],
                 user_key,
@@ -663,7 +687,8 @@ class FunctCaseService:
         if not case:
             return {"funct_case_key": None, "result": "fail", "message": "未找到功能用例"}
         before_status = case.zentao_execution_status or FunctCaseService.EXECUTION_STATUS_UNKNOWN
-        if case.zentao_sync_status != FunctCaseService.SYNC_STATUS_SYNCED or not case.latest_zentao_case_id or case.funct_case_status == "废弃":
+        if (case.zentao_sync_status != FunctCaseService.SYNC_STATUS_SYNCED
+                or not case.latest_zentao_case_id or case.funct_case_status in ("失效", "废弃")):
             if sync_log_key:
                 await FunctCaseService._write_sync_detail(
                     sync_log_key, "execution_status", user_key, case, "skip", "当前用例不满足执行结果同步条件",
